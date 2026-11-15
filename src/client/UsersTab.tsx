@@ -327,7 +327,7 @@ export function UsersTab({
           Advanced editor (Call Builder + Blocks)
         </label>
         <label className="contact-permission-field"><input type="checkbox" checked={addDraft.role === "admin" || addDraft.canUseSalzTrack} disabled={addDraft.role === "admin"} onChange={(event) => setAddDraft({ ...addDraft, canUseSalzTrack: event.target.checked })} />SalzTrack access</label>
-        <label>Case preferences access<select value={addDraft.role === "admin" ? "edit" : addDraft.casePreferencesAccess} disabled={addDraft.role === "admin"} onChange={(event) => setAddDraft({ ...addDraft, casePreferencesAccess: event.target.value as CasePreferencesAccess })}><option value="none">No access</option><option value="view">View case cards</option><option value="edit">View and edit case cards</option></select></label>
+        <label>Case card access<select value={addDraft.role === "admin" ? "edit" : addDraft.casePreferencesAccess} disabled={addDraft.role === "admin"} onChange={(event) => setAddDraft({ ...addDraft, casePreferencesAccess: event.target.value as CasePreferencesAccess })}><option value="none">No access</option><option value="view">View case cards</option><option value="edit">View and edit case cards</option></select></label>
         {addDraft.preset === "custom" && addDraft.role !== "admin" && (
           <div className="privilege-grid add-privilege-grid">
             {serviceLines.map((serviceLine) => (
@@ -423,7 +423,7 @@ export function UsersTab({
                   Advanced editor (Call Builder + Blocks)
                 </label>
                 <label className="contact-permission-field"><input type="checkbox" aria-label={`${user.username} SalzTrack access`} checked={draft.role === "admin" || draft.canUseSalzTrack === true} disabled={draft.role === "admin"} onChange={(event) => updateDraft(user.username, { canUseSalzTrack: event.target.checked })} />SalzTrack access</label>
-                <label>Case preferences access<select aria-label={`${user.username} case preferences access`} value={draft.role === "admin" ? "edit" : draft.casePreferencesAccess ?? "none"} disabled={draft.role === "admin"} onChange={(event) => updateDraft(user.username, { casePreferencesAccess: event.target.value as CasePreferencesAccess })}><option value="none">No access</option><option value="view">View case cards</option><option value="edit">View and edit case cards</option></select></label>
+                <label>Case card access<select aria-label={`${user.username} case card access`} value={draft.role === "admin" ? "edit" : draft.casePreferencesAccess ?? "none"} disabled={draft.role === "admin"} onChange={(event) => updateDraft(user.username, { casePreferencesAccess: event.target.value as CasePreferencesAccess })}><option value="none">No access</option><option value="view">View case cards</option><option value="edit">View and edit case cards</option></select></label>
                 <div className="privilege-presets" aria-label={`${user.username} bulk privileges`}>
                   <button type="button" className="secondary-button" onClick={() => setAllPrivileges(user.username, "edit")}>
                     <Pencil size={14} />

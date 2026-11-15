@@ -18,6 +18,20 @@ async function makeStore(): Promise<{ filePath: string; store: FileUserStore }> 
 }
 
 describe("file user store", () => {
+  it("grants case card editing on upgrade and respects subsequent revocation", async () => {
+    const { store, filePath } = await makeStore();
+    await store.getUser("admin");
+    const data = JSON.parse(await fs.readFile(filePath, "utf8"));
+    data.version = 1;
+    data.users.find((user: { username: string }) => user.username === "aschroeder").casePreferencesAccess = "none";
+    await fs.writeFile(filePath, JSON.stringify(data));
+    const upgraded = new FileUserStore(filePath);
+    expect((await upgraded.getUser("admin"))?.casePreferencesAccess).toBe("edit");
+    expect(await upgraded.getUser("aschroeder")).toMatchObject({ role: "resident", casePreferencesAccess: "edit" });
+    await upgraded.updateUser("aschroeder", { casePreferencesAccess: "none" });
+    expect((await new FileUserStore(filePath).getUser("aschroeder"))?.casePreferencesAccess).toBe("none");
+  });
+
   it("stores only a hash of a personal API key and invalidates it on rotation, revocation, and password change", async () => {
     const { filePath, store } = await makeStore();
     await store.createUser({ username: "apiresident", password: "safe-password" });

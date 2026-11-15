@@ -5,7 +5,9 @@ export type NavigationTab = readonly [Tab, string];
 
 const ADMIN_NAVIGATION_TABS = new Set<Tab>(["roster", "defaults", "users", "activity", "interactions"]);
 export function getInitialTab(search: string): Tab {
-  return new URLSearchParams(search).get("section") === "account" ? "account" : "board";
+  const params = new URLSearchParams(search);
+  if (params.get("section") === "case-cards") return "case-preferences";
+  return params.get("section") === "account" ? "account" : "board";
 }
 
 export function getNavigationTabs({
@@ -26,7 +28,7 @@ export function getNavigationTabs({
     ["chat", "Assistant ✦"],
     ["my", "My Schedule ☁️"],
     ["contacts", "Contacts ☎️"],
-    ...(canUseCasePreferences || isAdmin ? [["case-preferences", "Case preferences"]] as const : []),
+    ...(canUseCasePreferences || isAdmin ? [["case-preferences", "Case cards"]] as const : []),
     ["calendar", "Calendar 🗓️"],
     ["call", "CALL 📟"],
     ...(canBuildCall || isAdmin ? [["call-builder", "Call Builder 🧩"]] as const : []),

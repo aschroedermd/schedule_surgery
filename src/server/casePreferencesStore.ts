@@ -35,7 +35,7 @@ export function validateCasePreference(input: unknown): CasePreferenceInput {
       if (targets.has(itemId)) fail("A contingency can change an item only once");
       targets.add(itemId);
       if (change.action === "remove") return { id, action: "remove", itemId };
-      return { id, action: "replace", itemId, preferences: preferences(change.preferences), quantity: quantity(change.quantity), notes: optional(change.notes) };
+      return { id, action: "replace", itemId, ...readPort(change.port, items.find((item) => item.id === itemId)?.category), preferences: preferences(change.preferences), quantity: quantity(change.quantity), notes: optional(change.notes) };
     });
     unique(changes.map((change) => change.id), "Change IDs");
     if (!changes.length) fail("Each contingency needs at least one change");
@@ -74,10 +74,20 @@ function preferences(value: unknown): string[] {
   if (!result.length) fail("A first preference is required");
   return result;
 }
+function readPort(value: unknown, category: unknown) {
+  if (value === undefined) return {};
+  if (category !== "trocar") fail("Only trocars can have a port position");
+  const port = record(value);
+  function coordinate(value: unknown) {
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 100) fail("Port coordinates must be between 0 and 100");
+    return value;
+  }
+  return { port: { x: coordinate(port.x), y: coordinate(port.y), initial: optional(port.initial, 500) } };
+}
 function readItem(value: unknown): PreferenceItem {
   const item = record(value);
   if (!PREFERENCE_CATEGORIES.includes(item.category as PreferenceItem["category"])) fail("Unknown item category");
-  return { id: required(item.id, "Item ID", 100), category: item.category as PreferenceItem["category"], group: optional(item.group, 100), quantity: quantity(item.quantity), preferences: preferences(item.preferences), notes: optional(item.notes) };
+  return { ...readPort(item.port, item.category), id: required(item.id, "Item ID", 100), category: item.category as PreferenceItem["category"], group: optional(item.group, 100), quantity: quantity(item.quantity), preferences: preferences(item.preferences), notes: optional(item.notes) };
 }
 function unique(ids: string[], label: string) { if (new Set(ids).size !== ids.length) fail(`${label} must be unique`); }
 

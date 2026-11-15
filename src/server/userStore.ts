@@ -24,7 +24,7 @@ interface StoredUser extends UserSummary {
 }
 
 interface UserStoreData {
-  version: 1;
+  version: 1 | 2;
   users: StoredUser[];
 }
 
@@ -375,8 +375,13 @@ function normalizeUserStoreData(input: UserStoreData | undefined): UserStoreData
     }
   }
 
+  // Grant the rollout editor once. Later changes in Users survive restarts.
+  if (input?.version !== 2) {
+    const editor = users.get("aschroeder");
+    if (editor) editor.casePreferencesAccess = "edit";
+  }
   return {
-    version: 1,
+    version: 2,
     users: [...users.values()]
   };
 }

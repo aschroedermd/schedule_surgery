@@ -4677,7 +4677,7 @@ function getTabTitle(tab: Tab): string {
     case "my":
       return "My Schedule ☁️";
     case "case-preferences":
-      return "Case preferences";
+      return "Case cards";
     case "contacts":
       return "Contacts ☎️";
     case "residents":

@@ -1,12 +1,19 @@
 import type { SessionUser } from "./types";
 
 export type CasePreferencesAccess = "none" | "view" | "edit";
-export const PREFERENCE_CATEGORIES = ["tray", "scope", "disposable", "other"] as const;
+export const PREFERENCE_CATEGORIES = ["position", "trocar", "robotic", "suture", "tray", "scope", "disposable", "other", "hold"] as const;
 export type PreferenceCategory = typeof PREFERENCE_CATEGORIES[number];
 export const PREFERENCE_CATEGORY_LABELS: Record<PreferenceCategory, string> = {
+  position: "Patient position & docking", trocar: "Trocars", robotic: "Robotic instruments", suture: "Sutures & closure", hold: "Hold unopened",
   tray: "Surgical trays", scope: "Scope", disposable: "Disposable instruments", other: "Other equipment"
 };
+export interface TrocarPlacement {
+  x: number;
+  y: number;
+  initial: string;
+}
 export interface PreferenceItem {
+  port?: TrocarPlacement;
   id: string;
   category: PreferenceCategory;
   group?: string;
@@ -16,7 +23,7 @@ export interface PreferenceItem {
 }
 export type PreferenceChange =
   | { id: string; action: "remove"; itemId: string }
-  | { id: string; action: "replace"; itemId: string; preferences: string[]; quantity: number; notes: string }
+  | { id: string; action: "replace"; port?: TrocarPlacement; itemId: string; preferences: string[]; quantity: number; notes: string }
   | { id: string; action: "add"; item: PreferenceItem };
 export interface CaseContingency {
   id: string;
@@ -61,7 +68,7 @@ export function resolveCasePreferences(card: CasePreferenceInput, selectedIds: s
     const change = changes[0]?.change;
     if (!change || change.action === "add") return { ...item, status: "unchanged", sources: [] };
     if (change.action === "remove") return { ...item, status: "removed", original: item, sources };
-    return { ...item, preferences: change.preferences, quantity: change.quantity, notes: change.notes, status: "replaced", original: item, sources };
+    return { ...item, port: change.port ?? item.port, preferences: change.preferences, quantity: change.quantity, notes: change.notes, status: "replaced", original: item, sources };
   });
   for (const scenario of selected) for (const change of scenario.changes) {
     if (change.action === "add") rows.push({ ...change.item, status: "added", sources: [scenario.name] });
@@ -113,11 +120,39 @@ export function casePreferenceLibrary(cards: CasePreferenceCard[], surgeons: str
   }
   return library;
 }
-export function casePreferenceTemplate(kind: "empty" | "open" | "laparoscopic"): CasePreferenceInput {
+export function casePreferenceTemplate(kind: "empty" | "open" | "laparoscopic" | "robotic"): CasePreferenceInput {
   const item = (id: string, category: PreferenceCategory, name: string, group = ""): PreferenceItem => ({ id, category, group, quantity: 1, preferences: [name], notes: "" });
+  if (kind === "robotic") {
+    // Editable transcription of the four-port sketch. Coordinates are schematic.
+    const ports = [
+      { x: 20, size: "8 mm", initial: "Fenestrated bipolar" },
+      { x: 38, size: "8 mm", initial: "30° robotic scope" },
+      { x: 56, size: "12 mm", initial: "Round-tip scissors" },
+      { x: 76, size: "8 mm", initial: "ProGrasp" }
+    ];
+    return { id: "", surgeonName: "", procedureName: "Robotic cholecystectomy", notes: "", contingencies: [],
+      items: [
+        ...ports.map(({ x, size, initial }, index) => ({
+          ...item(`arm-${index + 1}`, "trocar", `${size} · Arm ${index + 1}`), port: { x, y: 50, initial }
+        })),
+        item("position", "position", "Supine, arms out"),
+        item("tilt", "position", "Reverse Trendelenburg"),
+        item("target", "position", "Target upper abdomen"),
+        item("footboard", "other", "Footboard"),
+        item("passer", "other", "Laparoscopic suture passer"),
+        item("bag", "other", "10 mm retrieval bag"),
+        item("hook", "robotic", "Hook cautery", "Arm 3 exchanges"),
+        item("clips", "robotic", "Medium clip applier", "Arm 3 exchanges"),
+        item("closure", "suture", "0 Vicryl on UR-6"),
+        item("glue", "suture", "Dermabond"),
+        item("irrigator", "hold", "Robotic suction irrigator"),
+        item("large-clips", "hold", "Large clip applier"),
+        item("grasper", "hold", "Cobra grasper")
+      ] };
+  }
   return { id: "", surgeonName: "", procedureName: "", notes: "", contingencies: [], isDefault: false,
     items: kind === "empty" ? [] : kind === "open" ? [item("tray", "tray", "Open tray"), item("instrument", "disposable", ""), item("closure", "disposable", "", "Closure")] : [
-      item("tray", "tray", "Laparoscopic tray"), item("scope", "scope", ""), item("trocar", "disposable", "", "Laparoscopic trocars"), item("closure", "disposable", "", "Closure")
+      item("tray", "tray", "Laparoscopic tray"), item("scope", "scope", ""), { ...item("trocar", "trocar", "", "Laparoscopic trocars"), port: { x: 50, y: 50, initial: "" } }, item("closure", "disposable", "", "Closure")
     ] };
 }
 

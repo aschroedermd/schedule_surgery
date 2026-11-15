@@ -28,10 +28,10 @@ it("blocks pull checks for conflicting contingencies and resets checks when a sc
   card.contingencies.push({ id: "overlap", name: "Other entry", conditions: [], changes: [{ id: "change", action: "remove", itemId: "entry" }] });
   act(() => root.render(<CaseCardView card={card} />));
   act(() => container.querySelector<HTMLInputElement>(".cp-pull-check input")!.click());
-  expect(container.querySelector(".cp-setup-summary")?.textContent).toContain("1 / 10 pulled");
+  expect(container.querySelector(".cp-setup-summary")?.textContent).toContain("1 / 10 ready");
   act(() => container.querySelector<HTMLButtonElement>(".cp-contingency-toggle")!.click());
   act(() => container.querySelector<HTMLInputElement>(".cp-scenario input")!.click());
-  expect(container.querySelector(".cp-setup-summary")?.textContent).toContain("0 / 9 pulled");
+  expect(container.querySelector(".cp-setup-summary")?.textContent).toContain("0 / 9 ready");
   act(() => container.querySelectorAll<HTMLInputElement>(".cp-scenario input")[1].click());
   expect(container.querySelector('[role="alert"]')?.textContent).toContain("Resolve overlapping");
   expect(Array.from(container.querySelectorAll<HTMLInputElement>(".cp-pull-check input")).every((input) => input.disabled)).toBe(true);
@@ -41,6 +41,12 @@ it("keeps viewing access free of editing actions", async () => {
   await act(async () => root.render(<CasePreferencesTab token="test" canEdit={false} attendings={[]} onToast={() => {}} />));
   act(() => container.querySelector<HTMLButtonElement>(".cp-card-result")!.click());
   expect(container.textContent).toContain("Laparoscopic appendectomy");
+  const print = vi.spyOn(window, "print").mockImplementation(() => {});
+  const printButton = Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Print card");
+  act(() => printButton!.click());
+  expect(print).toHaveBeenCalledOnce();
+  print.mockRestore();
+  expect(container.querySelector(".cp-item-content .cp-print-only")?.textContent).toContain("M-CLOSE");
   expect(container.textContent).not.toContain("Edit card");
   expect(container.textContent).not.toContain("New case card");
 });
@@ -124,4 +130,27 @@ it("uses a flagged default when browsing a surgeon and customizes it without edi
   act(() => Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent?.includes("Customize for surgeon"))!.click());
   expect(container.querySelector<HTMLInputElement>('input[list="cp-surgeons"]')?.value).toBe("Dr. Example Surgeon");
   expect(container.querySelector<HTMLInputElement>(".cp-default-choice input")?.checked).toBe(false);
+});
+
+it("opens a shared robotic card and keeps port labels stable across conditional changes", async () => {
+  const { casePreferenceTemplate } = await import("../shared/casePreferences");
+  const card = { ...casePreferenceTemplate("robotic"), surgeonName: "Test surgeon", id: "robotic", revision: 1, updatedAt: "2026-11-15", updatedBy: "editor" };
+  card.contingencies.push({ id: "switch", name: "Alternative setup", conditions: [], changes: [
+    { id: "remove-arm", action: "remove", itemId: "arm-1" },
+    { id: "swap", action: "replace", itemId: "arm-2", quantity: 1, preferences: ["Camera port"], notes: "", port: { x: 70, y: 30, initial: "Alternate scope" } }
+  ] });
+  vi.mocked(fetchCasePreferenceCards).mockResolvedValue([card]);
+  window.history.replaceState(null, "", "?section=case-cards&card=robotic");
+  try {
+    await act(async () => root.render(<CasePreferencesTab token="test" canEdit={false} attendings={[]} onToast={() => {}} />));
+    expect(container.querySelectorAll(".cp-port-pin")).toHaveLength(4);
+    act(() => container.querySelector<HTMLButtonElement>(".cp-contingency-toggle")!.click());
+    act(() => container.querySelector<HTMLInputElement>(".cp-scenario input")!.click());
+    const first = container.querySelector<HTMLButtonElement>(".cp-port-pin")!;
+    expect(first.textContent).toBe("2");
+    expect(first.style.left).toBe("70%");
+    expect(container.querySelector(".cp-port-legend")?.textContent).toContain("Alternate scope");
+    act(() => first.click());
+    expect(container.querySelector(".cp-port-legend button")?.getAttribute("aria-pressed")).toBe("true");
+  } finally { window.history.replaceState(null, "", "/"); }
 });

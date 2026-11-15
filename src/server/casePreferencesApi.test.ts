@@ -73,3 +73,21 @@ it("persists shared procedure defaults separately from surgeon cards and enforce
   expect(await new FileCasePreferencesStore(filePath).list()).toHaveLength(2);
   await expect(store.save({ ...example, surgeonName: "John Rudderow" }, undefined, "editor")).rejects.toThrow("surgeon already has a card");
 });
+
+it("round trips trocar coordinates and conditional initial instruments", async () => {
+  const filePath = path.join(directory, "ports.json");
+  const store = new FileCasePreferencesStore(filePath);
+  const card = rudderowExample();
+  const entry = card.items.find((item) => item.id === "entry")!;
+  entry.category = "trocar";
+  entry.port = { x: 35, y: 60, initial: "Scope" };
+  const replacement = card.contingencies[0].changes[0];
+  if (replacement.action !== "replace") throw new Error("Expected replacement");
+  replacement.port = { x: 32, y: 55, initial: "Grasper" };
+  await store.save(card, undefined, "editor");
+  const [saved] = await new FileCasePreferencesStore(filePath).list();
+  expect(saved.items.find((item) => item.id === entry.id)?.port).toEqual(entry.port);
+  expect(saved.contingencies[0].changes[0]).toMatchObject({ port: replacement.port });
+  entry.port.x = 101;
+  expect(() => validateCasePreference(card)).toThrow("Port coordinates");
+});
