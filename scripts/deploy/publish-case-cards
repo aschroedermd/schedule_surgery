@@ -48,6 +48,15 @@ if ! git diff --cached --quiet; then
   git diff --cached --check
   git commit -m "Add lateral trocar maps and Tershak left adrenalectomy card"
 fi
+
+# Incorporate commits pushed since this checkout was last updated. Keep local
+# work as commits, never force-push, and stop before publishing on a conflict.
+git diff --quiet || { echo "Uncommitted changes remain outside this release. Commit or stash them before retrying." >&2; exit 1; }
+git fetch origin main
+if ! git rebase origin/main; then
+  echo "Rebase stopped before publishing. Resolve the conflicts, run git rebase --continue, then rerun this script." >&2
+  exit 1
+fi
 git push origin main
 
 export PLANNER_SSH_KEY="${PLANNER_SSH_KEY:-$HOME/.ssh/do_schedule_surgery}"
