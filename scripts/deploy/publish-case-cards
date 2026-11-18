@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Run from the operator's terminal to commit, publish, and import the supplied card.
+set -euo pipefail
+if [[ $# -gt 1 || ${1:-} == -* ]]; then
+  echo "Usage: bash scripts/deploy/publish-case-cards [user@droplet]" >&2
+  exit 2
+fi
+target=${1:-root@159.89.226.139}
+cd "$(git rev-parse --show-toplevel)"
+[[ $(git branch --show-current) == main ]] || { echo "Run from the main branch." >&2; exit 1; }
+release_paths=(
+  src/client/App.tsx
+  src/client/CasePreferencesTab.css
+  src/client/CasePreferencesTab.test.tsx
+  src/client/CasePreferencesTab.tsx
+  src/client/TrocarMap.tsx
+  src/client/UsersTab.tsx
+  src/client/navigation.ts
+  src/server/casePreferencesApi.test.ts
+  src/server/casePreferencesStore.ts
+  src/server/importTershakCaseCard.ts
+  src/server/userStore.test.ts
+  src/server/userStore.ts
+  src/shared/casePreferences.ts
+  src/shared/caseCards/tershakLeftAdrenalectomy.ts
+  docs/CASE_PREFERENCES.md
+  docs/previews/lateral-position-preview.svg
+  docs/previews/lateral-position-preview.png
+  scripts/deploy/publish-case-cards
+)
+# Allow reruns with this release already staged, but leave unrelated staged
+# work untouched and stop before committing or publishing it. Disable rename
+# detection so both sides of a staged rename are checked against the allowlist.
+while IFS= read -r -d '' staged_path; do
+  allowed=false
+  for release_path in "${release_paths[@]}"; do
+    if [[ "$staged_path" == "$release_path" ]]; then allowed=true; break; fi
+  done
+  if ! $allowed; then
+    printf 'Unrelated staged file: %s\nLeave this release staged and commit or unstage that unrelated file before retrying.\n' "$staged_path" >&2
+    exit 1
+  fi
+done < <(git diff --cached --name-only --no-renames -z)
+
+# Stage only this case-card release; never include environment files or credentials.
+git add -- "${release_paths[@]}"
+if ! git diff --cached --quiet; then
+  git diff --cached --check
+  git commit -m "Add lateral trocar maps and Tershak left adrenalectomy card"
+fi
+git push origin main
+
+export PLANNER_SSH_KEY="${PLANNER_SSH_KEY:-$HOME/.ssh/do_schedule_surgery}"
+export PLANNER_KNOWN_HOSTS="${PLANNER_KNOWN_HOSTS:-$PWD/.local/tester-deploy/production_known_hosts}"
+export PLANNER_SOURCE_KEY="${PLANNER_SOURCE_KEY:-$PWD/.local/tester-deploy/source_read_key}"
+export PLANNER_SOURCE_KNOWN_HOSTS="${PLANNER_SOURCE_KNOWN_HOSTS:-$PWD/.local/tester-deploy/github_known_hosts}"
+
+# The existing publisher tests/builds the committed archive, checks health, and
+# rolls back a failed app activation before the card import is attempted.
+scripts/deploy/publish "$target"
+ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
+  -o "UserKnownHostsFile=$PLANNER_KNOWN_HOSTS" -i "$PLANNER_SSH_KEY" \
+  "$target" sh -s <<'REMOTE'
+set -eu
+cd /opt/schedule_surgery
+release=$(sed -n 's/^PLANNER_IMAGE=//p' webapp-release.env)
+PLANNER_IMAGE="$release" docker compose --env-file .env.production -f docker-compose.production.yml \
+  exec -T app ./node_modules/.bin/tsx src/server/importTershakCaseCard.ts http://127.0.0.1:8787
+REMOTE
+curl --fail --silent --show-error https://schedule.andrewschroeder.org/api/healthz
+printf '\nCase-card release published and import checked.\n'

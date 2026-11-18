@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="690" viewBox="0 0 1240 690">
+  <title>Case-card lateral positioning preview</title>
+  <desc>Two mirrored flank maps in the existing case-card style. Left lateral decubitus shows the right side up, with the umbilicus on the right and spine on the left. Right lateral decubitus shows the left side up, with the umbilicus on the left and spine on the right. This is a design preview.</desc>
+  <defs>
+    <!-- Coordinates match the current TrocarMap's 300 × 220 viewBox. -->
+    <g id="lateral-landmarks" fill="none" stroke="#475569" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M46 72 C100 69 146 26 230 26"/>
+      <path d="M46 151 C100 155 146 199 230 199"/>
+      <path d="M252 29 L252 197"/>
+      <circle cx="53" cy="112" r="2.6" fill="#475569" stroke="none"/>
+    </g>
+    <style>
+      .ui { font-family: Optima, Candara, 'Helvetica Neue', Arial, sans-serif; }
+      .heading { font-family: 'Iowan Old Style', Palatino, Georgia, serif; }
+      .muted { fill: #475569; }
+      .main { fill: #0f172a; }
+      .small { font-size: 14px; }
+      .option { font-size: 14px; text-anchor: middle; }
+    </style>
+  </defs>
+
+  <rect width="1240" height="690" fill="#f1f5f9"/>
+  <g class="ui">
+    <text x="44" y="42" class="muted" font-size="12" letter-spacing="1.7">CASE CARDS · POSITION PREVIEW</text>
+    <text x="44" y="82" class="heading main" font-size="32">Lateral decubitus</text>
+    <text x="44" y="110" class="muted" font-size="16">Smooth landmarks, matched to the existing trocar map.</text>
+
+    <!-- Left lateral: visible right flank. -->
+    <rect x="44" y="140" width="562" height="476" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+    <text x="66" y="174" class="main" font-size="19" font-weight="600">Trocar map</text>
+    <text x="584" y="174" class="muted small" text-anchor="end">Right side up</text>
+    <text x="66" y="210" class="muted small">Position</text>
+    <rect x="143" y="189" width="441" height="34" rx="7" fill="#f8fafc" stroke="#cbd5e1"/>
+    <rect x="257" y="190" width="162" height="32" rx="6" fill="#0f766e"/>
+    <text x="200" y="211" class="option muted">Supine</text>
+    <text x="338" y="211" class="option" fill="#ffffff" font-weight="600">Left lateral</text>
+    <text x="501" y="211" class="option muted">Right lateral</text>
+    <rect x="66" y="243" width="518" height="344" rx="8" fill="#f1f5f9"/>
+    <g transform="translate(115 267) scale(1.4)">
+      <text x="48" y="13" class="muted" font-size="10" text-anchor="middle">Posterior</text>
+      <text x="247" y="13" class="muted" font-size="10" text-anchor="middle">Anterior</text>
+      <use href="#lateral-landmarks" transform="translate(300 0) scale(-1 1)"/>
+    </g>
+
+    <!-- Right lateral: visible left flank, matching the described sketch. -->
+    <rect x="634" y="140" width="562" height="476" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+    <text x="656" y="174" class="main" font-size="19" font-weight="600">Trocar map</text>
+    <text x="1174" y="174" class="muted small" text-anchor="end">Left side up</text>
+    <text x="656" y="210" class="muted small">Position</text>
+    <rect x="733" y="189" width="441" height="34" rx="7" fill="#f8fafc" stroke="#cbd5e1"/>
+    <rect x="1009" y="190" width="164" height="32" rx="6" fill="#0f766e"/>
+    <text x="790" y="211" class="option muted">Supine</text>
+    <text x="928" y="211" class="option muted">Left lateral</text>
+    <text x="1091" y="211" class="option" fill="#ffffff" font-weight="600">Right lateral</text>
+    <rect x="656" y="243" width="518" height="344" rx="8" fill="#f1f5f9"/>
+    <g transform="translate(705 267) scale(1.4)">
+      <text x="53" y="13" class="muted" font-size="10" text-anchor="middle">Anterior</text>
+      <text x="252" y="13" class="muted" font-size="10" text-anchor="middle">Posterior</text>
+      <use href="#lateral-landmarks"/>
+    </g>
+
+    <g transform="translate(130 652)" class="muted small">
+      <path d="M0 0 C10 0 17 -10 30 -10" fill="none" stroke="#475569" stroke-width="2.5" stroke-linecap="round"/>
+      <text x="42" y="1">Costal margin</text>
+      <path d="M239 -9 C250 -8 257 1 269 1" fill="none" stroke="#475569" stroke-width="2.5" stroke-linecap="round"/>
+      <text x="281" y="1">Pelvis / ASIS</text>
+      <circle cx="490" cy="-4" r="3" fill="#475569"/>
+      <text x="505" y="1">Umbilicus</text>
+      <path d="M719 -14 L719 5" fill="none" stroke="#475569" stroke-width="2.5" stroke-linecap="round"/>
+      <text x="735" y="1">Spine</text>
+    </g>
+  </g>
+</svg>

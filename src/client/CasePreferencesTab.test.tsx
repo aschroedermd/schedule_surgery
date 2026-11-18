@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { CaseCardView, CasePreferencesTab } from "./CasePreferencesTab";
 import { rudderowExample } from "../shared/casePreferences";
+import { tershakLeftAdrenalectomy } from "../shared/caseCards/tershakLeftAdrenalectomy";
 import { fetchCasePreferenceCards, saveCasePreferenceCard } from "./casePreferencesApi";
 vi.mock("./casePreferencesApi", () => ({ fetchCasePreferenceCards: vi.fn(), saveCasePreferenceCard: vi.fn(), deleteCasePreferenceCard: vi.fn() }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -144,6 +145,7 @@ it("opens a shared robotic card and keeps port labels stable across conditional 
   try {
     await act(async () => root.render(<CasePreferencesTab token="test" canEdit={false} attendings={[]} onToast={() => {}} />));
     expect(container.querySelectorAll(".cp-port-pin")).toHaveLength(4);
+    expect(container.querySelector(".cp-port-map")?.getAttribute("data-position")).toBe("supine");
     act(() => container.querySelector<HTMLButtonElement>(".cp-contingency-toggle")!.click());
     act(() => container.querySelector<HTMLInputElement>(".cp-scenario input")!.click());
     const first = container.querySelector<HTMLButtonElement>(".cp-port-pin")!;
@@ -153,4 +155,25 @@ it("opens a shared robotic card and keeps port labels stable across conditional 
     act(() => first.click());
     expect(container.querySelector(".cp-port-legend button")?.getAttribute("aria-pressed")).toBe("true");
   } finally { window.history.replaceState(null, "", "/"); }
+});
+
+it("edits and saves lateral map position without moving the supplied ports", async () => {
+  const card = { ...tershakLeftAdrenalectomy(), id: "tershak", revision: 1, updatedAt: "2026-11-18", updatedBy: "editor" };
+  vi.mocked(fetchCasePreferenceCards).mockResolvedValue([card]);
+  vi.mocked(saveCasePreferenceCard).mockImplementation(async (_token, draft) => ({ ...draft, revision: 2, updatedAt: "2026-11-18", updatedBy: "editor" }));
+  await act(async () => root.render(<CasePreferencesTab token="test" canEdit attendings={[]} onToast={() => {}} />));
+  act(() => container.querySelector<HTMLButtonElement>(".cp-card-result")!.click());
+  expect(container.querySelector(".cp-port-map svg")?.getAttribute("aria-label")).toContain("Right lateral decubitus · left side up");
+  expect(container.querySelectorAll(".cp-port-pin")).toHaveLength(4);
+  act(() => Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent?.includes("Edit card"))!.click());
+  const position = Array.from(container.querySelectorAll<HTMLSelectElement>("select")).find((select) => select.closest("label")?.textContent?.startsWith("Map position"))!;
+  act(() => { position.value = "left-lateral"; position.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(container.querySelector(".cp-preview .cp-port-map svg")?.getAttribute("aria-label")).toContain("Left lateral decubitus · right side up");
+  expect(container.querySelector('.cp-preview .cp-port-map svg g')?.getAttribute("transform")).toBe("translate(300 0) scale(-1 1)");
+  await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  const saved = vi.mocked(saveCasePreferenceCard).mock.calls[0][1];
+  expect(saved.mapPosition).toBe("left-lateral");
+  expect(saved.items.filter((item) => item.port)).toEqual(card.items.filter((item) => item.port));
+  expect(container.querySelector(".cp-port-map")?.getAttribute("data-position")).toBe("left-lateral");
+  expect(container.querySelector(".cp-map-position")?.textContent).toBe("Left lateral decubitus · right side up");
 });

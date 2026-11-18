@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { preferenceNameKey, PREFERENCE_CATEGORIES, type CasePreferenceCard, type CasePreferenceInput, type PreferenceItem, type PreferenceChange } from "../shared/casePreferences";
+import { preferenceNameKey, PREFERENCE_CATEGORIES, TROCAR_MAP_POSITIONS, type TrocarMapPosition, type CasePreferenceCard, type CasePreferenceInput, type PreferenceItem, type PreferenceChange } from "../shared/casePreferences";
 import { getDefaultUserStorePath } from "./userStore";
 
 export class CasePreferenceError extends Error {
@@ -14,6 +14,7 @@ export interface CasePreferencesStore {
 }
 export function validateCasePreference(input: unknown): CasePreferenceInput {
   const object = record(input);
+  if (object.mapPosition !== undefined && !TROCAR_MAP_POSITIONS.includes(object.mapPosition as TrocarMapPosition)) fail("Unknown trocar map position");
   const items = array(object.items, "Items", 200).map(readItem);
   const ids = new Set(items.map((item) => item.id));
   if (ids.size !== items.length) fail("Item IDs must be unique");
@@ -44,7 +45,7 @@ export function validateCasePreference(input: unknown): CasePreferenceInput {
   });
   unique(contingencies.map((scenario) => scenario.id), "Contingency IDs");
   if (!items.length) fail("Add at least one instrument or tray");
-  return { id: optional(object.id, 100), isDefault: object.isDefault === true, surgeonName: object.isDefault === true ? "" : required(object.surgeonName, "Surgeon name"),
+  return { id: optional(object.id, 100), mapPosition: object.mapPosition as TrocarMapPosition | undefined, isDefault: object.isDefault === true, surgeonName: object.isDefault === true ? "" : required(object.surgeonName, "Surgeon name"),
     procedureName: required(object.procedureName, "Procedure name"), notes: optional(object.notes), items, contingencies };
 }
 function fail(message: string): never { throw new CasePreferenceError(message); }

@@ -9,6 +9,7 @@ import { FileUserStore } from "./userStore";
 import { FileCasePreferencesStore, validateCasePreference } from "./casePreferencesStore";
 import { MemoryStateStore } from "./store";
 import { rudderowExample } from "../shared/casePreferences";
+import { tershakLeftAdrenalectomy } from "../shared/caseCards/tershakLeftAdrenalectomy";
 let directory: string;
 beforeEach(async () => { directory = await fs.mkdtemp(path.join(os.tmpdir(), "case-preferences-")); });
 afterEach(async () => { await fs.rm(directory, { recursive: true, force: true }); });
@@ -90,4 +91,20 @@ it("round trips trocar coordinates and conditional initial instruments", async (
   expect(saved.contingencies[0].changes[0]).toMatchObject({ port: replacement.port });
   entry.port.x = 101;
   expect(() => validateCasePreference(card)).toThrow("Port coordinates");
+});
+
+it("persists the supplied lateral four-port card and rejects unsupported map positions", async () => {
+  const filePath = path.join(directory, "lateral.json");
+  const store = new FileCasePreferencesStore(filePath);
+  const supplied = tershakLeftAdrenalectomy();
+  const saved = await store.save(supplied, undefined, "editor");
+  const reloaded = (await new FileCasePreferencesStore(filePath).list())[0];
+  expect(reloaded.mapPosition).toBe("right-lateral");
+  expect(reloaded.items.filter((item) => item.port)).toEqual(supplied.items.filter((item) => item.port));
+  expect(reloaded.items.filter((item) => item.port)).toHaveLength(4);
+  expect(reloaded.items.find((item) => item.id === "dermabond")?.category).toBe("suture");
+  await store.save({ ...saved, mapPosition: "left-lateral" }, 1, "editor", saved.id);
+  expect((await new FileCasePreferencesStore(filePath).list())[0].mapPosition).toBe("left-lateral");
+  expect(() => validateCasePreference({ ...supplied, mapPosition: "prone" })).toThrow("Unknown trocar map position");
+  expect(validateCasePreference(rudderowExample()).mapPosition).toBeUndefined();
 });

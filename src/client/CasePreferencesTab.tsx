@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Check, ChevronRight, ClipboardList, Pencil, Plus, Printer, Search, Trash2, X } from "lucide-react";
 import type { Attending } from "../shared/types";
-import { casePreferenceLibrary, casePreferenceTemplate, matchesCasePreferenceQuery, PREFERENCE_CATEGORIES, PREFERENCE_CATEGORY_LABELS, resolveCasePreferences, rudderowExample, type CaseContingency, type CasePreferenceCard, type CasePreferenceInput, type PreferenceChange, type PreferenceItem } from "../shared/casePreferences";
+import { casePreferenceLibrary, casePreferenceTemplate, matchesCasePreferenceQuery, PREFERENCE_CATEGORIES, PREFERENCE_CATEGORY_LABELS, resolveCasePreferences, rudderowExample, TROCAR_MAP_POSITIONS, TROCAR_MAP_POSITION_LABELS, type TrocarMapPosition, type CaseContingency, type CasePreferenceCard, type CasePreferenceInput, type PreferenceChange, type PreferenceItem } from "../shared/casePreferences";
 import { deleteCasePreferenceCard, fetchCasePreferenceCards, saveCasePreferenceCard } from "./casePreferencesApi";
 import { PortFields, TrocarMap } from "./TrocarMap";
 import "./CasePreferencesTab.css";
@@ -112,8 +112,11 @@ export function CasePreferencesTab({ token, canEdit, attendings, onToast, onDirt
           <label>Setup notes<textarea value={draft.notes} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} placeholder="Details that apply to the whole case" /></label>
           <section className="cp-port-editor">
             <div className="cp-section-header"><h3>Trocar map</h3><button type="button" className="secondary-button" onClick={() => addPort(50, 50)}><Plus size={14} /> Add port</button></div>
+            <label>Map position<select value={draft.mapPosition ?? "supine"} onChange={(event) => setDraft({ ...draft, mapPosition: event.target.value as TrocarMapPosition })}>
+              {TROCAR_MAP_POSITIONS.map((position) => <option key={position} value={position}>{TROCAR_MAP_POSITION_LABELS[position]}</option>)}
+            </select></label>
             <p className="cp-help">{editingPort ? "Tap the map to move this port, or select another numbered port." : "Tap the map to place a port, or use Add port and adjust its position."}</p>
-            <TrocarMap items={draftPorts} selectedId={editingPortId} onSelect={setEditingPortId} onPlace={({ x, y }) => {
+            <TrocarMap items={draftPorts} position={draft.mapPosition} selectedId={editingPortId} onSelect={setEditingPortId} onPlace={({ x, y }) => {
               if (editingPort?.port) updatePort({ ...editingPort, port: { ...editingPort.port, x, y } });
               else addPort(x, y);
             }} />
@@ -199,8 +202,8 @@ export function CaseCardView({ card }: { card: CasePreferenceInput }) {
   }
   return <article className="cp-case-card">
     <header className="cp-case-heading"><p className="eyebrow">{card.surgeonName || (card.isDefault ? "Procedure default" : "Attending surgeon")}</p><h3>{card.procedureName || "Procedure name"}</h3>{card.isDefault && <span className="cp-default-flag">Default card</span>}{card.notes && <p className="cp-setup-notes">{card.notes}</p>}</header>
-    {ports.length > 0 && <section className="cp-port-plan"><h4>Trocar map</h4><div className="cp-port-spread">
-      <TrocarMap items={ports} numbers={portNumbers} selectedId={focusedPort} onSelect={setFocusedPort} />
+    {ports.length > 0 && <section className="cp-port-plan"><h4>Trocar map</h4><p className="cp-help cp-map-position">{TROCAR_MAP_POSITION_LABELS[card.mapPosition ?? "supine"]}</p><div className="cp-port-spread">
+      <TrocarMap items={ports} position={card.mapPosition} numbers={portNumbers} selectedId={focusedPort} onSelect={setFocusedPort} />
       <ol className="cp-port-legend">{ports.map((item) => <li key={item.id}><button type="button" aria-pressed={focusedPort === item.id} onClick={() => setFocusedPort(item.id)}>
         <b>{portNumbers.get(item.id)}</b><span><strong>{item.preferences[0] || "Trocar"}</strong><small>{item.status === "conflict" ? "Conflict · review required" : item.port?.initial || "Initial instrument unspecified"}</small></span>
       </button></li>)}</ol>

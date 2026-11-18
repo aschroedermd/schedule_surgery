@@ -26,6 +26,20 @@ Existing saved cards remain surgeon-specific unless explicitly changed to a proc
 
 ## Persistence and deployment
 
+Trocar maps support **Supine**, **Left lateral decubitus (right side up)**, and **Right lateral decubitus (left side up)**. Choose **Map position** in the editor. Lateral maps show smooth costal and pelvic landmarks, an offset umbilicus, and a spine line; the two views are mirrored. The saved position appears on the card and its printout. Older cards without `mapPosition` retain the supine view. Changing the map view keeps the existing port coordinates, so review their placement after changing position.
+
+The supplied Tershak laparoscopic left adrenalectomy card is transcribed in `src/shared/caseCards/tershakLeftAdrenalectomy.ts`. It uses the lateral approach and the user-supplied four-port arrangement. Yellow highlights mean **pull to start**, including highlighted items formerly marked PRN; pulling does not mean opening. The large-port size discrepancy and uncertain quantities are identified in the editable notes. Initial instruments and the cropped TAP-block mixture are left unspecified. Retroperitoneal/prone instructions are not applied to this lateral card.
+
+After deploying, import this card explicitly through the API from the application container:
+
+```bash
+npx tsx src/server/importTershakCaseCard.ts http://127.0.0.1:8787
+```
+
+The import uses the container's `ADMIN_API_KEY`, checks for an existing surgeon/procedure card, and preserves it rather than overwriting online edits. A new card is read back to verify the saved lateral position and four mapped ports. Source updates and future deployments do not automatically overwrite the card.
+
+For this initial release, `bash scripts/deploy/publish-case-cards` commits the scoped case-card files on `main`, pushes them, runs the existing tested publisher, and imports the supplied card through the authenticated API. It uses the operator credentials described in `docs/DIRECT_PUBLISH.md`, allows this release's files to be staged already, stops if unrelated files are staged, and preserves an existing Tershak card. This command requires a normal operator terminal with Git write access, network access, and SSH access to the production host.
+
 Cards are kept in `case-preferences.json` beside `USER_STORE_PATH` by default. This follows the existing durable private account-file storage pattern: local `.local/case-preferences.json`, production `/data/case-preferences.json` in the `planner-users` volume. `CASE_PREFERENCES_PATH` can override the location. The file is private and writes are serialized and published with an atomic rename. Back up this file along with `users.json`; the PostgreSQL schedule backup does not include either file. The app currently assumes one server process owns this file, as it does for the user store.
 
 ## API

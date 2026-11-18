@@ -1,6 +1,11 @@
 import type { SessionUser } from "./types";
 
 export type CasePreferencesAccess = "none" | "view" | "edit";
+export const TROCAR_MAP_POSITIONS = ["supine", "left-lateral", "right-lateral"] as const;
+export type TrocarMapPosition = typeof TROCAR_MAP_POSITIONS[number];
+export const TROCAR_MAP_POSITION_LABELS: Record<TrocarMapPosition, string> = {
+  supine: "Supine", "left-lateral": "Left lateral decubitus · right side up", "right-lateral": "Right lateral decubitus · left side up"
+};
 export const PREFERENCE_CATEGORIES = ["position", "trocar", "robotic", "suture", "tray", "scope", "disposable", "other", "hold"] as const;
 export type PreferenceCategory = typeof PREFERENCE_CATEGORIES[number];
 export const PREFERENCE_CATEGORY_LABELS: Record<PreferenceCategory, string> = {
@@ -33,6 +38,7 @@ export interface CaseContingency {
 }
 export interface CasePreferenceCard {
   id: string;
+  mapPosition?: TrocarMapPosition;
   surgeonName: string;
   isDefault?: boolean;
   procedureName: string;
