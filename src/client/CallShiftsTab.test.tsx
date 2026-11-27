@@ -4,6 +4,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createInitialState } from "../server/sampleData";
 import { CallShiftsTab } from "./App";
+import { createAttendingCoverage } from "./api";
+
+vi.mock("./api", async importOriginal => ({
+  ...await importOriginal<typeof import("./api")>(),
+  createAttendingCoverage: vi.fn()
+}));
 
 let root: Root;
 let container: HTMLDivElement;
@@ -52,4 +58,44 @@ it("grays out only dates before today, including dates from the previous month",
     expect(container.querySelectorAll(".attending-calendar-day.past")).toHaveLength(7);
     expect(container.querySelector(".attending-calendar-day.today:not(.past) > header")?.textContent).toBe("8");
   }
+});
+
+it("submits Breast and Foregut assignments for the fellow with the selected shift", async () => {
+  const state = createInitialState();
+  state.residents.push({
+    ...state.residents[0], id: "mi-fellow", name: "Test Fellow", designation: "minimally-invasive-fellow", trainingLevel: "Fellow"
+  });
+  vi.mocked(createAttendingCoverage).mockResolvedValue(state);
+  act(() => root.render(<CallShiftsTab state={state} token="test" isAdmin={true} canBuildCall={false}
+    onMutate={async action => { await action(); }} />));
+  act(() => container.querySelector<HTMLButtonElement>('[aria-controls="attending-weekly-schedule"]')!.click());
+
+  const form = container.querySelector<HTMLFormElement>(".attending-coverage-form")!;
+  const [line, role, shift, provider] = form.querySelectorAll<HTMLSelectElement>("select");
+  function select(control: HTMLSelectElement, value: string) {
+    act(() => {
+      control.value = value;
+      control.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  }
+
+  for (const coverageLine of ["Breast", "Foregut"]) {
+    select(line, coverageLine);
+    select(provider, "fellow:mi-fellow");
+    expect(line.value).toBe(coverageLine);
+    expect(role.disabled).toBe(false);
+    expect(shift.disabled).toBe(false);
+    select(shift, "night");
+    await act(async () => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(createAttendingCoverage).toHaveBeenLastCalledWith("test", expect.objectContaining({
+      date: "2026-11-08", line: coverageLine, role: "primary", shift: "night", fellowResidentId: "mi-fellow", attendingId: undefined
+    }));
+  }
+
+  select(line, "Practice");
+  expect(provider.value).toBe("fellow:mi-fellow");
+  expect(shift.value).toBe("weekend");
+  expect(shift.disabled).toBe(true);
+  select(line, "Vascular");
+  expect(provider.value).toMatch(/^attending:/);
 });

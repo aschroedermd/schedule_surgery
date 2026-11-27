@@ -45,3 +45,35 @@ it("preserves editing for advanced editors and removes it when access is revoked
   expect(container.querySelector(".resident-lineup-panel")).toBeNull();
   expect(container.querySelector(".block-schedule-panel")).not.toBeNull();
 });
+
+it("finds a resident by alias in the shared popup and opens their block schedule without saving", async () => {
+  const state = createInitialState();
+  state.residents[0] = { ...state.residents[0], name: "Zoe Finder", aliases: ["UniqueAlias"], sourceProgram: "Plastic Surgery" };
+  const onMutate = vi.fn();
+  act(() => root.render(<ResidentScheduleTab state={state} token="editor" disabled={false} onMutate={onMutate} />));
+  const trigger = container.querySelector<HTMLButtonElement>('.resident-schedule-finder button')!;
+  expect(container.querySelectorAll('.schedule-toolbar select')).toHaveLength(1);
+  act(() => trigger.click());
+  expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  expect(document.querySelector('.picker-audience, .picker-unassign')).toBeNull();
+  expect(document.querySelector('.resident-picker-suggested-heading')).toBeNull();
+  expect(document.querySelectorAll('.resident-picker-option')).toHaveLength(state.residents.length);
+  const input = document.querySelector<HTMLInputElement>('input[aria-label="Search residents"]')!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'uniquealias');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(document.querySelectorAll('.resident-picker-option')).toHaveLength(1);
+  await act(async () => document.querySelector<HTMLButtonElement>('.resident-picker-option')!.click());
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(container.querySelector('.resident-lineup-panel h2')?.textContent).toContain('Zoe Finder');
+  expect(trigger.textContent).toContain('Zoe Finder');
+  expect(document.activeElement).toBe(trigger);
+  expect(onMutate).not.toHaveBeenCalled();
+
+  act(() => trigger.click());
+  expect(document.querySelector<HTMLInputElement>('input[type="search"]')!.value).toBe('');
+  act(() => document.querySelector('input[type="search"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+});

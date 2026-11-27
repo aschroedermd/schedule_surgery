@@ -30,6 +30,10 @@ export function isIndependentCallLine(line: AttendingCoverageLine): line is Inde
   return INDEPENDENT_CALL_LINES.some((candidate) => candidate === line);
 }
 
+export function supportsMinimallyInvasiveFellow(line: AttendingCoverageLine): boolean {
+  return line === "Practice" || line === "Breast" || line === "Foregut";
+}
+
 /**
  * Resolves effective Practice, Vascular, Pediatrics, or NRV primary call.
  * Weekend assignments are anchored on Friday and cover through Monday at 06:00;
@@ -163,6 +167,7 @@ export const COVERAGE_RULES = {
   explicitTimes: "Supply startTime, endTime (HH:mm), and endDate together. Timed rows never inherit into other periods or dates. Omit all three when hours are unknown.",
   daylightSaving: "Local boundaries use New York DST. Nonexistent or ambiguous local times are rejected; use an unambiguous boundary.",
   defaults: "Untimed rows retain day/night/24h labels without invented hours. Practice, Vascular, Pediatrics and NRV retain night-from-day and nearest-weekend-day fallback. Friday weekend shorthand ends Monday 06:00; starts Friday 17:00, or Friday morning for NRV (exact morning hour unspecified).",
+  fellow: "Use fellowResidentId for a minimally invasive fellow on Breast or Foregut call, or for primary Practice weekend call.",
   backup: "SecondCall is a dedicated independent 2nd Call Backup category, with role backup; no primary line is inferred. Existing line-scoped backup rows remain supported; QGenda-owned ACS backup blocks a competing dedicated SecondCall row until its source mapping is reconciled."
 };
 export function coverageCatalog() {

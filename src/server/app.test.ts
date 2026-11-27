@@ -2584,7 +2584,7 @@ describe("planner API", () => {
         note: ""
       })
       .expect(400);
-    expect(wrongLine.body.error).toMatch(/only primary Practice weekend call/i);
+    expect(wrongLine.body.error).toMatch(/Breast or Foregut call, or primary Practice weekend call/i);
 
     const wrongStart = await request(app)
       .post("/api/attending-coverage")

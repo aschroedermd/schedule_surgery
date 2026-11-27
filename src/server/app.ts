@@ -40,6 +40,7 @@ import {
   isIndependentCallLine,
   resolveIndependentCallCoverage,
   resolveIndependentMondayEarlyMorningCoverage,
+  supportsMinimallyInvasiveFellow,
   type ResolvedIndependentCallCoverage
 } from "../shared/attendingCoverage";
 import {
@@ -2974,15 +2975,23 @@ function buildResidentCalendarIcs(state: PlannerState, residentId: string): stri
   for (const assignment of state.attendingCoverageAssignments.filter(
     (candidate) => candidate.fellowResidentId === residentId
   )) {
+    const event = {
+      uid: `${assignment.id}@schedule-surgery`,
+      summary: `${assignment.line} call`,
+      description: assignment.note,
+      date: assignment.date
+    };
+    const boundaries = coverageBoundaries(assignment);
+    if (!boundaries && assignment.shift !== "weekend") {
+      events.push(allDayIcsEvent({ ...event, summary: `${event.summary} (${assignment.shift})` }));
+      continue;
+    }
     events.push(
       timedIcsEvent({
-        uid: `${assignment.id}@schedule-surgery`,
-        summary: "Practice call",
-        description: assignment.note,
-        date: assignment.date,
-        startMinutes: assignment.shift === "weekend" ? 17 * 60 : 0,
-        endMinutes: assignment.shift === "weekend" ? 3 * 24 * 60 + 6 * 60 : 24 * 60
-      })
+        ...event,
+        startMinutes: 17 * 60,
+        endMinutes: 3 * 24 * 60 + 6 * 60
+      }, boundaries)
     );
   }
   for (const vacation of resident?.vacation ?? []) {
@@ -3015,13 +3024,13 @@ function timedIcsEvent(input: {
   date: string;
   startMinutes: number;
   endMinutes: number;
-}): string {
+}, boundaries?: ReturnType<typeof coverageBoundaries>): string {
   return [
     "BEGIN:VEVENT",
     `UID:${escapeIcsText(input.uid)}`,
     `DTSTAMP:${formatIcsTimestamp(new Date())}`,
-    `DTSTART:${formatIcsLocalDateTime(input.date, input.startMinutes)}`,
-    `DTEND:${formatIcsLocalDateTime(input.date, input.endMinutes)}`,
+    `DTSTART:${boundaries ? formatIcsTimestamp(new Date(boundaries.startsAt)) : formatIcsLocalDateTime(input.date, input.startMinutes)}`,
+    `DTEND:${boundaries ? formatIcsTimestamp(new Date(boundaries.endsAt)) : formatIcsLocalDateTime(input.date, input.endMinutes)}`,
     `SUMMARY:${escapeIcsText(input.summary)}`,
     input.description ? `DESCRIPTION:${escapeIcsText(input.description)}` : undefined,
     "END:VEVENT"
@@ -4747,8 +4756,8 @@ function buildAttendingCoverageAssignment(
     if (!fellow || !isMinimallyInvasiveFellow(fellow)) {
       throw new HttpError(400, "fellowResidentId must identify a minimally invasive fellow");
     }
-    if (line !== "Practice" || shift !== "weekend" || role !== "primary") {
-      throw new HttpError(400, "A minimally invasive fellow may cover only primary Practice weekend call");
+    if (!supportsMinimallyInvasiveFellow(line) || (line === "Practice" && (shift !== "weekend" || role !== "primary"))) {
+      throw new HttpError(400, "A minimally invasive fellow may cover Breast or Foregut call, or primary Practice weekend call");
     }
   }
   if (shift === "weekend" && !isIndependentCallLine(line)) {

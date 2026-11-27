@@ -490,7 +490,7 @@ Calendar `call` entries are global across services. For each Friday-Sunday surge
 
 Use `state.attendingCoverageAssignments` and `/api/attending-coverage`. Do not create new `coverageEntries` with legacy `kind: "attending-call"`.
 
-Coverage lines are `EGS`, `Trauma`, `SCC`, `ACS`, `Practice`, `Vascular`, `Pediatrics`, and `NRV`. The API also accepts `Elective` as an input/query alias for `Practice`; stored and returned assignments use canonical `Practice`. `NRV` is the independent New River Valley/Christiansburg surgeon call line.
+Coverage lines include `EGS`, `Trauma`, `SCC`, `ACS`, `Practice`, `Vascular`, `Pediatrics`, `NRV`, `Breast`, and `Foregut`. The API also accepts `Elective` as an input/query alias for `Practice`; stored and returned assignments use canonical `Practice`. `NRV` is the independent New River Valley/Christiansburg surgeon call line.
 
 - EGS Night, Trauma Night, and SCC Night are one consolidated primary assignment: send `line: "ACS"`, `shift: "night"` once rather than three records.
 - Practice/Elective, Vascular, Pediatrics, and NRV are independent from ACS. Every date, including Friday, Saturday, and Sunday, may have a separate primary `day` and `night` assignment.
@@ -499,7 +499,7 @@ Coverage lines are `EGS`, `Trauma`, `SCC`, `ACS`, `Practice`, `Vascular`, `Pedia
 - `shift: "24h"` covers both periods on that exact date.
 - A Friday-anchored `shift: "weekend"` remains supported as shorthand through Monday 6 AM. It begins Friday morning for NRV and Friday 5 PM for the other independent lines. Independently dated day/night rows override it; prefer daily rows when the source API supplies daily detail.
 - The Monday ranged-read result can contain `earlyMorningUntil6am` for the surgeon carrying over from Sunday night.
-- A minimally invasive fellow can be supplied through `fellowResidentId` only for primary Practice weekend shorthand. All other records use `attendingId`.
+- Use `fellowResidentId` for a minimally invasive fellow on Breast or Foregut (`day`, `night`, or `24h`), or on primary Practice `weekend` coverage. When switching provider types on PATCH, set the previous provider field to `null`.
 
 Write exactly one of `attendingId` or `fellowResidentId`. A date/line/shift/role slot is unique. Before creating, inspect existing assignments for that slot; patch a manual/API record instead of creating a duplicate. QGenda-owned records have `source: "qgenda"` and cannot be patched or deleted locally—change them in QGenda and run the integration sync.
 

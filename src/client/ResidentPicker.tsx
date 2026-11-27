@@ -8,7 +8,8 @@ import { displayDate } from "../shared/date";
 import { buildResidentPickerContext, getResidentPickerWorkload } from "./residentPickerContext";
 import type { PlannerState, Resident } from "../shared/types";
 
-export function ResidentPicker({ residents, service, date, value, label, className, emptyLabel = "Clear assignment", state, kind, targetId, compact = false, initialOpen = false, initialAdding = false, onDismiss, assignedPeople, onRemove, onClearAll, onAdd, onCreateStudent, onSelect }: {
+export function ResidentPicker({ residents, service, date, value, label, className, emptyLabel = "Clear assignment", state, kind, targetId, compact = false, mode = "assignment", initialOpen = false, initialAdding = false, onDismiss, assignedPeople, onRemove, onClearAll, onAdd, onCreateStudent, onSelect }: {
+  mode?: "assignment" | "finder";
   assignedPeople?: Resident[];
   onRemove?: (id: string, saved: () => void) => Promise<void>;
   onClearAll?: (saved: () => void) => Promise<void>;
@@ -20,6 +21,7 @@ export function ResidentPicker({ residents, service, date, value, label, classNa
   residents: Resident[]; service: string; date?: string; value?: string; label: string;
   className?: string; emptyLabel?: string; onSelect: (id: string, close: () => void) => Promise<void>;
 }) {
+  const finding = mode === "finder";
   const assigned = assignedPeople ?? (value ? [{ id: value, name: residents.find(person => person.id === value)?.name ?? label }] : []);
   const [audience, setAudience] = useState<"residents" | "students">("residents");
   const [adding, setAdding] = useState(initialAdding);
@@ -58,7 +60,7 @@ export function ResidentPicker({ residents, service, date, value, label, classNa
     return () => { document.body.style.overflow = previousOverflow; window.removeEventListener("resize", place); window.visualViewport?.removeEventListener("resize", place); window.visualViewport?.removeEventListener("scroll", place); };
   }, [open, state]);
   const words = query.trim().toLocaleLowerCase().split(/\s+/);
-  const filtered = residents.filter(resident => (resident.trainingLevel === "Student") === (audience === "students") && (!adding || !assigned.some(person => person.id === resident.id)) && words.every(word =>
+  const filtered = residents.filter(resident => (finding || (resident.trainingLevel === "Student") === (audience === "students")) && (!adding || !assigned.some(person => person.id === resident.id)) && words.every(word =>
     `${resident.name} ${(resident.aliases ?? []).join(" ")} ${resident.sourceProgram ?? ""}`.toLocaleLowerCase().includes(word)))
     .sort((left, right) => context ? Number(getResidentPickerWorkload(context, left.id).overlaps.length > 0) - Number(getResidentPickerWorkload(context, right.id).overlaps.length > 0) : 0);
   const primaryTeam = state && kind && targetId ? getAssignmentPrimaryTeam(state, kind, targetId, service) : service;
@@ -71,12 +73,15 @@ export function ResidentPicker({ residents, service, date, value, label, classNa
     const ids = new Set(list.map(resident => resident.id));
     remaining = remaining.filter(resident => !ids.has(resident.id));
   }
-  addTeam(servicesMatch(service, ENDOSCOPY_SERVICE_LINE) ? service : primaryTeam);
-  if (servicesMatch(service, ENDOSCOPY_SERVICE_LINE) && !servicesMatch(primaryTeam, service)) addTeam(primaryTeam);
-  if (audience === "students") groups.push({ heading: "Other students", list: remaining, suggested: false });
+  if (finding) groups.push({ heading: "All residents", list: filtered, suggested: false });
   else {
-    groups.push({ heading: "Other surgery residents · General & Plastic Surgery", list: remaining.filter(isGeneralOrPlasticSurgeryResident), suggested: false });
-    groups.push({ heading: "Other residents · Off-service", list: remaining.filter(resident => !isGeneralOrPlasticSurgeryResident(resident)), suggested: false });
+    addTeam(servicesMatch(service, ENDOSCOPY_SERVICE_LINE) ? service : primaryTeam);
+    if (servicesMatch(service, ENDOSCOPY_SERVICE_LINE) && !servicesMatch(primaryTeam, service)) addTeam(primaryTeam);
+    if (audience === "students") groups.push({ heading: "Other students", list: remaining, suggested: false });
+    else {
+      groups.push({ heading: "Other surgery residents · General & Plastic Surgery", list: remaining.filter(isGeneralOrPlasticSurgeryResident), suggested: false });
+      groups.push({ heading: "Other residents · Off-service", list: remaining.filter(resident => !isGeneralOrPlasticSurgeryResident(resident)), suggested: false });
+    }
   }
   async function choose(id: string) {
     if (busy) return;
@@ -101,7 +106,7 @@ export function ResidentPicker({ residents, service, date, value, label, classNa
   }
   return <>
     <button ref={trigger} type="button" className={`${compact ? "resident-quick-trigger" : "assignment-select resident-picker-trigger"} ${className ?? ""}`}
-      aria-label={`${compact ? "Change coverage" : "Choose resident"}: ${label}`} title={compact ? kind === "block" ? "Change coverage for entire block" : kind === "case" ? "Change coverage for this case" : "Change clinic coverage" : undefined} aria-haspopup="dialog" aria-expanded={open}
+      aria-label={`${finding ? "Find resident" : compact ? "Change coverage" : "Choose resident"}: ${label}`} title={compact ? kind === "block" ? "Change coverage for entire block" : kind === "case" ? "Change coverage for this case" : "Change clinic coverage" : undefined} aria-haspopup="dialog" aria-expanded={open}
       onClick={() => { setAdding(false); setCreating(false); setAudience(residents.find(person => person.id === value)?.trainingLevel === "Student" ? "students" : "residents"); setQuery(""); setError(""); setOpen(true); }}><span>{label}</span>{compact ? <Pencil size={14} /> : <ChevronDown size={14} />}</button>
     {open && createPortal(<div className="resident-picker-backdrop" onClick={event => {
       if (event.target === event.currentTarget && !busy) close();
@@ -122,14 +127,14 @@ export function ResidentPicker({ residents, service, date, value, label, classNa
             event.preventDefault(); options[next]?.focus();
           }
         }}>
-        <header><div><p className="resident-picker-eyebrow">{service} · {date ? displayDate(date) : "Coverage"}</p><div className="picker-assigned-list">
+        <header><div><p className="resident-picker-eyebrow">{finding ? "Find resident · Block schedule" : <>{service} · {date ? displayDate(date) : "Coverage"}</>}</p><div className="picker-assigned-list">
           {assigned.length ? assigned.map((person, index) => <div className="picker-assigned-person" key={person.id}>
-            <h3 id={index === 0 ? titleId : undefined}>{person.name}</h3><span className="picker-assigned-badge">Assigned</span>
+            <h3 id={index === 0 ? titleId : undefined}>{person.name}</h3><span className="picker-assigned-badge">{finding ? "Selected" : "Assigned"}</span>
             {onRemove && <button type="button" className="picker-remove-person" disabled={busy} aria-label={`Unassign ${person.name}`} title={`Unassign ${person.name}`} onClick={() => void removePerson(person.id)}><CircleX size={18} /></button>}
-          </div>) : <h3 id={titleId}>Unassigned</h3>}
+          </div>) : <h3 id={titleId}>{finding ? "Choose a resident" : "Unassigned"}</h3>}
         </div></div>
-          {kind !== "block" && <div className="picker-audience" role="group" aria-label="People type">{(["residents", "students"] as const).map(type => <button type="button" key={type} aria-pressed={audience === type} disabled={busy} onClick={() => { setAudience(type); setQuery(""); setCreating(false); }}>{type === "residents" ? "Residents" : "Students"}</button>)}</div>}
-          <button type="button" className="icon-button" aria-label="Back to schedule" disabled={busy} onClick={close}><ArrowLeft size={20} /></button></header>
+          {!finding && kind !== "block" && <div className="picker-audience" role="group" aria-label="People type">{(["residents", "students"] as const).map(type => <button type="button" key={type} aria-pressed={audience === type} disabled={busy} onClick={() => { setAudience(type); setQuery(""); setCreating(false); }}>{type === "residents" ? "Residents" : "Students"}</button>)}</div>}
+          <button type="button" className="icon-button" aria-label={finding ? "Back to blocks" : "Back to schedule"} disabled={busy} onClick={close}><ArrowLeft size={20} /></button></header>
         {context && <div className="resident-picker-target"><strong>{context.title}</strong><span>{context.subtitle}</span></div>}
         {onAdd && assigned.length > 0 && <div className="picker-assignment-mode">
           <div role="group" aria-label="Assignment action">
@@ -140,7 +145,7 @@ export function ResidentPicker({ residents, service, date, value, label, classNa
         </div>}
         <div className="resident-picker-body"><div className="resident-picker-choices">
         {!creating && <label className="resident-picker-search"><Search size={18} /><input ref={search} type="search" placeholder="Search by name…"
-          aria-label={`Search ${audience}`} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="search" value={query} onChange={event => setQuery(event.target.value)} /></label>}
+          aria-label={`Search ${finding ? "residents" : audience}`} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="search" value={query} onChange={event => setQuery(event.target.value)} /></label>}
         <div className="resident-picker-results">
           {creating && onCreateStudent ? <NewStudentForm residents={state?.residents ?? residents} initialName={query} service={service} date={date ?? new Date().toISOString().slice(0, 10)} busy={busy} onCancel={() => setCreating(false)} onExisting={id => void choose(id)} onSave={async input => {
             setBusy(true); setError(""); let saved = false;
@@ -163,17 +168,17 @@ export function ResidentPicker({ residents, service, date, value, label, classNa
               </div>;
             })}</section>;
           })}
-          {filtered.length === 0 && <p className="resident-picker-empty" role="status">No {audience} found. Try another name.</p>}
+          {filtered.length === 0 && <p className="resident-picker-empty" role="status">No {finding ? "residents" : audience} found. Try another name.</p>}
           {audience === "students" && onCreateStudent && <button type="button" className="picker-new-student" disabled={busy} onClick={() => setCreating(true)}><Plus size={17} />Add a new student</button>}
           </>}
         </div>
         </div>
         </div>
         {error && <p className="resident-picker-error" role="alert">{error}</p>}
-        <footer className="picker-actions">
+        {!finding && <footer className="picker-actions">
           {!adding && !creating && <button type="button" className="picker-unassign" disabled={busy || !assigned.length} title={onClearAll ? "Unassign everyone from this selection" : emptyLabel} onClick={() => void removePerson()}><UserRoundMinus size={18} />{onClearAll ? "Unassign all" : "Unassign"}</button>}
           {(busy || adding || creating) && <span aria-live="polite">{busy ? "Saving…" : adding ? "Choose an additional person" : value ? "Replacing the current assignment" : "Assigning a student"}</span>}
-        </footer>
+        </footer>}
       </div>
     </div>, document.body)}
   </>;

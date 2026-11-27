@@ -55,6 +55,39 @@ describe("full attending-call agent API", () => {
     expect(read.body.effectiveCoverage.find((row: { date: string; line: string }) => row.date === "2026-10-13" && row.line === "Practice").status).toBe("unassigned");
   });
 
+  it("assigns the minimally invasive fellow to Breast and Foregut and exports their call calendar", async () => {
+    const { app } = setup();
+    const admin = { "X-API-Key": "coverage-admin" };
+    const fellowResidentId = "res_mi_fellow";
+    await request(app).post("/api/entities/residents").set(admin)
+      .send({ id: fellowResidentId, name: "Minimally Invasive Fellow", designation: "minimally-invasive-fellow", trainingLevel: "Fellow", serviceTags: ["Davies"] })
+      .expect(201);
+
+    const breast = { ...base, id: "breast-call", line: "Breast Surgery" };
+    await request(app).post("/api/attending-coverage").set(admin).send(breast).expect(201);
+    await request(app).patch("/api/attending-coverage/breast-call").set(admin)
+      .send({ attendingId: null, fellowResidentId }).expect(200);
+    const foregut = {
+      date: base.date, line: "Foregut Call", shift: "night", role: "primary", fellowResidentId,
+      startTime: "17:00", endTime: "07:00", endDate: "2026-10-13"
+    };
+    await request(app).post("/api/attending-coverage").set(admin).send(foregut).expect(201);
+    await request(app).post("/api/attending-coverage").set(admin)
+      .send({ ...foregut, line: "Breast", fellowResidentId: "res_chief" }).expect(400);
+    await request(app).post("/api/attending-coverage").set(admin)
+      .send({ ...foregut, date: "2026-10-16", shift: "weekend", startTime: null, endTime: null, endDate: null }).expect(400);
+
+    const read = await request(app).get(ranged).set(admin).expect(200);
+    expect(read.body.assignments).toEqual(expect.arrayContaining([
+      expect.objectContaining({ line: "Breast", shift: "day", fellowResidentId }),
+      expect.objectContaining({ line: "Foregut", shift: "night", fellowResidentId })
+    ]));
+    expect(read.body.assignments.every((row: { attendingId?: string }) => row.attendingId === undefined)).toBe(true);
+    const calendar = await request(app).get(`/api/residents/${fellowResidentId}/calendar.ics`).set(admin).expect(200);
+    expect(calendar.text).toContain("SUMMARY:Breast call (day)");
+    expect(calendar.text).toContain("DTSTART:20261012T210000Z\r\nDTEND:20261013T110000Z\r\nSUMMARY:Foregut call");
+  });
+
   it("preserves untimed inheritance while timed days never generate night or weekend fallback", async () => {
     const { app } = setup();
     await request(app).post("/api/attending-coverage").set("X-API-Key", "coverage-admin").send({ ...base, startTime: "07:00", endTime: "17:00", endDate: base.date }).expect(201);

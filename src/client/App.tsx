@@ -89,7 +89,8 @@ import {
 import {
   INDEPENDENT_CALL_LINES,
   isIndependentCallLine,
-  resolveIndependentCallCoverage
+  resolveIndependentCallCoverage,
+  supportsMinimallyInvasiveFellow
 } from "../shared/attendingCoverage";
 import { addDays, displayDate, getDefaultPlannerMonday, getMondayForDate, getWeekDates, parseLocalDate } from "../shared/date";
 import { buildResidentUsername, createId, isPlaceholderResidentUsername } from "../shared/id";
@@ -1600,7 +1601,7 @@ function MyScheduleTab({
   const unavailable = (resident.unavailable ?? []).filter(
     (block) => block.date <= weekEndDate && (block.endDate ?? block.date) >= schedule.week.startDate
   );
-  const fellowPracticeCoverage = isMinimallyInvasiveFellow(resident)
+  const fellowCallCoverage = isMinimallyInvasiveFellow(resident)
     ? state.attendingCoverageAssignments
         .filter((assignment) => assignment.fellowResidentId === resident.id && weekDates.has(assignment.date))
         .sort(compareAttendingCoverageForDisplay)
@@ -1682,16 +1683,16 @@ function MyScheduleTab({
 
         {isMinimallyInvasiveFellow(resident) && (
           <section className="editor-panel">
-            <h2>Practice Call</h2>
-            {fellowPracticeCoverage.length === 0 ? (
-              <p className="muted-copy">No practice call weekends listed.</p>
+            <h2>Fellow Call</h2>
+            {fellowCallCoverage.length === 0 ? (
+              <p className="muted-copy">No fellow call assignments this week.</p>
             ) : (
               <div className="entity-list">
-                {fellowPracticeCoverage.map((assignment) => (
+                {fellowCallCoverage.map((assignment) => (
                   <div key={assignment.id} className="compact-entity">
                     <div>
-                      <strong>{displayDate(assignment.date)}</strong>
-                      <span>{formatCoverageShift(assignment.shift)}</span>
+                      <strong>{assignment.line} call · {displayDate(assignment.date)}</strong>
+                      <span>{assignment.role === "backup" ? "backup · " : ""}{formatCoverageShift(assignment.shift, assignment.line)}{assignment.startTime ? ` · ${assignment.startTime}–${assignment.endTime} (${assignment.endDate}, New York)` : ""}</span>
                     </div>
                   </div>
                 ))}
@@ -2324,7 +2325,8 @@ function AttendingCoveragePanel({
   }));
   const [editingId, setEditingId] = useState<string | null>(null);
   const [coverageDate, setCoverageDate] = useState(today.startsWith(month) ? today : `${month}-01`);
-  const practiceFellows = state.residents.filter(isMinimallyInvasiveFellow);
+  const fellows = state.residents.filter(isMinimallyInvasiveFellow);
+  const fellowPracticeCall = draft.line === "Practice" && draft.providerKey.startsWith("fellow:");
   const visible = state.attendingCoverageAssignments
     .filter((assignment) => assignment.date.startsWith(month))
     .sort(compareAttendingCoverageForDisplay);
@@ -2413,7 +2415,12 @@ function AttendingCoveragePanel({
               value={draft.line}
               onChange={(event) => {
                 const line = event.target.value as AttendingCoverageLine;
-                const providerKey = line === "Practice" || !draft.providerKey.startsWith("fellow:")
+                const isFellow = draft.providerKey.startsWith("fellow:");
+                if (line === "Practice" && isFellow) {
+                  setDraft({ ...draft, line, shift: "weekend", role: "primary", date: getPracticeCallFriday(draft.date) });
+                  return;
+                }
+                const providerKey = supportsMinimallyInvasiveFellow(line) || !isFellow
                   ? draft.providerKey
                   : state.attendings[0] ? `attending:${state.attendings[0].id}` : "";
                 setDraft({
@@ -2436,7 +2443,7 @@ function AttendingCoveragePanel({
             Role
             <select
               value={draft.role}
-              disabled={draft.providerKey.startsWith("fellow:") || draft.line === "SecondCall"}
+              disabled={fellowPracticeCall || draft.line === "SecondCall"}
               onChange={(event) => {
                 const role = event.target.value as AttendingCoverageRole;
                 setDraft({ ...draft, role, shift: draft.line === "ACS" && role === "primary" ? "night" : ["EGS", "Trauma", "SCC"].includes(draft.line) && role === "primary" && draft.shift === "night" ? "day" : draft.shift });
@@ -2450,7 +2457,7 @@ function AttendingCoveragePanel({
             Shift
             <select
               value={draft.shift}
-              disabled={(draft.line === "ACS" && draft.role === "primary") || draft.providerKey.startsWith("fellow:")}
+              disabled={(draft.line === "ACS" && draft.role === "primary") || fellowPracticeCall}
               onChange={(event) => {
                 const shift = event.target.value as AttendingCoverageShift;
                 setDraft({
@@ -2476,8 +2483,8 @@ function AttendingCoveragePanel({
               value={draft.providerKey}
               onChange={(event) => {
                 const providerKey = event.target.value;
-                setDraft(providerKey.startsWith("fellow:")
-                  ? { ...draft, providerKey, line: "Practice", shift: "weekend", role: "primary", date: getPracticeCallFriday(draft.date) }
+                setDraft(draft.line === "Practice" && providerKey.startsWith("fellow:")
+                  ? { ...draft, providerKey, shift: "weekend", role: "primary", date: getPracticeCallFriday(draft.date) }
                   : { ...draft, providerKey });
               }}
             >
@@ -2486,9 +2493,9 @@ function AttendingCoveragePanel({
                   .sort((left, right) => comparePersonNames(left.name, right.name))
                   .map((attending) => <option key={attending.id} value={`attending:${attending.id}`}>{attending.name}</option>)}
               </optgroup>
-              {draft.line === "Practice" && practiceFellows.length > 0 && (
+              {supportsMinimallyInvasiveFellow(draft.line) && fellows.length > 0 && (
                 <optgroup label="Minimally invasive fellow">
-                  {practiceFellows.map((fellow) => <option key={fellow.id} value={`fellow:${fellow.id}`}>{fellow.name}</option>)}
+                  {fellows.map((fellow) => <option key={fellow.id} value={`fellow:${fellow.id}`}>{fellow.name}</option>)}
                 </optgroup>
               )}
             </select>
@@ -2593,7 +2600,7 @@ function getPracticeCallFriday(date: string): string {
 function isValidAttendingCoverageProviderKey(providerKey: string, line: AttendingCoverageLine, state: PlannerState): boolean {
   const [providerType, providerId] = providerKey.split(":", 2);
   if (providerType === "attending") return state.attendings.some((attending) => attending.id === providerId);
-  return line === "Practice" && state.residents.some(
+  return providerType === "fellow" && supportsMinimallyInvasiveFellow(line) && state.residents.some(
     (resident) => resident.id === providerId && isMinimallyInvasiveFellow(resident)
   );
 }
@@ -3403,16 +3410,12 @@ export function ResidentScheduleTab({
             ))}
           </select>
         </label>
-        {!disabled && <label>
-          Edit schedule for
-          <select value={selectedResident?.id ?? ""} onChange={(event) => setSelectedResidentId(event.target.value)}>
-            {residents.map((resident) => (
-              <option key={resident.id} value={resident.id}>
-                {formatResidentName(resident)}
-              </option>
-            ))}
-          </select>
-        </label>}
+        {!disabled && <div className="resident-schedule-finder">
+          <span>Edit schedule for</span>
+          <ResidentPicker mode="finder" residents={residents} service="" value={selectedResident?.id}
+            label={selectedResident ? formatResidentName(selectedResident) : "Choose a resident"}
+            onSelect={async (id, close) => { setSelectedResidentId(id); close(); }} />
+        </div>}
       </div>
 
       <div className={disabled ? "resident-schedule-view" : "resident-schedule-layout"}>

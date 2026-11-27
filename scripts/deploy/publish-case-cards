@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # Run from the operator's terminal to commit, publish, and import the supplied card.
 set -euo pipefail
+import_only=false
+if [[ ${1:-} == --import-only ]]; then import_only=true; shift; fi
 if [[ $# -gt 1 || ${1:-} == -* ]]; then
-  echo "Usage: bash scripts/deploy/publish-case-cards [user@droplet]" >&2
+  echo "Usage: bash scripts/deploy/publish-case-cards [--import-only] [user@droplet]" >&2
   exit 2
 fi
 target=${1:-root@159.89.226.139}
 cd "$(git rev-parse --show-toplevel)"
+if ! $import_only; then
 [[ $(git branch --show-current) == main ]] || { echo "Run from the main branch." >&2; exit 1; }
 release_paths=(
   src/client/App.tsx
@@ -58,6 +61,7 @@ if ! git rebase origin/main; then
   exit 1
 fi
 git push origin main
+fi
 
 export PLANNER_SSH_KEY="${PLANNER_SSH_KEY:-$HOME/.ssh/do_schedule_surgery}"
 export PLANNER_KNOWN_HOSTS="${PLANNER_KNOWN_HOSTS:-$PWD/.local/tester-deploy/production_known_hosts}"
@@ -66,8 +70,8 @@ export PLANNER_SOURCE_KNOWN_HOSTS="${PLANNER_SOURCE_KNOWN_HOSTS:-$PWD/.local/tes
 
 # The existing publisher tests/builds the committed archive, checks health, and
 # rolls back a failed app activation before the card import is attempted.
-scripts/deploy/publish "$target"
-ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
+if ! $import_only; then scripts/deploy/publish "$target"; fi
+ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o IgnoreUnknown=UseKeychain -o UseKeychain=yes -o IdentitiesOnly=yes \
   -o "UserKnownHostsFile=$PLANNER_KNOWN_HOSTS" -i "$PLANNER_SSH_KEY" \
   "$target" sh -s <<'REMOTE'
 set -eu
@@ -77,4 +81,4 @@ PLANNER_IMAGE="$release" docker compose --env-file .env.production -f docker-com
   exec -T app ./node_modules/.bin/tsx src/server/importTershakCaseCard.ts http://127.0.0.1:8787
 REMOTE
 curl --fail --silent --show-error https://schedule.andrewschroeder.org/api/healthz
-printf '\nCase-card release published and import checked.\n'
+printf '\nCase-card import and public app health checked.\n'

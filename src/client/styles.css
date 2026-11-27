@@ -7672,6 +7672,7 @@ h2 {
 .residency-calendar-event > a { width: fit-content; font-size: .75rem; }
 
 /* Resident coverage picker: context alongside choices on laptops, touch sheet on phones. */
+.resident-schedule-finder { display: grid; gap: 6px; min-width: 0; }
 .resident-picker-trigger { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; padding: 6px 9px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-surface); color: var(--text-main); text-align: left; }
 .resident-picker-trigger span { overflow: hidden; text-overflow: ellipsis; }
 .resident-picker-trigger svg { flex-shrink: 0; }

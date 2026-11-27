@@ -534,10 +534,10 @@ export function getOpenApiDocument() {
               description: "Practice/Elective, Vascular, Pediatrics, and NRV accept separate day/night coverage on every date, including weekends. Missing nights inherit effective day coverage, and missing Friday-Sunday dates inherit within that weekend. The Friday-anchored weekend shift remains shorthand through Monday 6 AM; NRV shorthand begins Friday morning, while the other independent lines begin Friday at 5 PM."
             },
             role: { type: "string", enum: ["primary", "backup"] },
-            attendingId: { type: "string", description: "Exactly one of attendingId or fellowResidentId is required." },
+            attendingId: { type: ["string", "null"], description: "An assignment must have exactly one of attendingId or fellowResidentId. Clear the previous provider field with null on PATCH when switching provider types." },
             fellowResidentId: {
-              type: "string",
-              description: "A resident profile designated minimally-invasive-fellow; valid only for primary Practice weekend call."
+              type: ["string", "null"],
+              description: COVERAGE_RULES.fellow
             },
             id: { type: "string", description: "Optional stable import id; conflicts cannot overwrite existing rows." },
             startTime: { type: ["string", "null"], pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$", description: COVERAGE_RULES.explicitTimes },
@@ -1689,7 +1689,7 @@ export function getOpenApiDocument() {
         post: {
           summary: "Create an attending coverage assignment",
           description:
-            "Admin only. Identical canonical slot/provider/timing/note retries return 200 without a second row; conflicting slots or reused ids return 409. QGenda-owned slots are always read-only: change in QGenda, then sync. Explicit startTime/endTime/endDate are validated in America/New_York; timed days never create fallback nights. SecondCall requires role backup. API-key writes are marked source=api; browser writes are marked source=manual. EGS, Trauma, and SCC primary night coverage must be submitted once as line=ACS and shift=night. Practice (alias Elective), Vascular, Pediatrics, and NRV accept separate day and night assignments on every date including weekends. Missing nights inherit effective day coverage and missing Friday-Sunday dates inherit within that weekend. A Friday-anchored weekend assignment remains supported as shorthand through Monday 6 AM; NRV begins Friday morning and the other independent lines begin Friday at 5 PM. A minimally invasive fellow may be assigned through fellowResidentId only to the Practice weekend slot.",
+            `Admin only. Identical canonical slot/provider/timing/note retries return 200 without a second row; conflicting slots or reused ids return 409. QGenda-owned slots are always read-only: change in QGenda, then sync. Explicit startTime/endTime/endDate are validated in America/New_York; timed days never create fallback nights. SecondCall requires role backup. API-key writes are marked source=api; browser writes are marked source=manual. EGS, Trauma, and SCC primary night coverage must be submitted once as line=ACS and shift=night. Practice (alias Elective), Vascular, Pediatrics, and NRV accept separate day and night assignments on every date including weekends. Missing nights inherit effective day coverage and missing Friday-Sunday dates inherit within that weekend. A Friday-anchored weekend assignment remains supported as shorthand through Monday 6 AM; NRV begins Friday morning and the other independent lines begin Friday at 5 PM. ${COVERAGE_RULES.fellow}`,
           requestBody: {
             required: true,
             content: {
