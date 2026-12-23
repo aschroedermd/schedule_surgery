@@ -159,3 +159,17 @@ describe("file user store", () => {
     );
   });
 });
+
+it("enforces unique APP links and drops service editing on conversion and reload", async () => {
+  const { store, filePath } = await makeStore();
+  await store.createUser({ username: "appone", role: "resident", servicePrivileges: { Vascular: "edit" } });
+  await store.updateUser("appone", { role: "app", appProviderId: "ccvs-morgan" });
+  const reopened = new FileUserStore(filePath);
+  expect(await reopened.getUser("appone")).toMatchObject({
+    role: "app", appProviderId: "ccvs-morgan", servicePrivileges: { Vascular: "view" }
+  });
+  await expect(reopened.createUser({ username: "apptwo", role: "app", appProviderId: "ccvs-morgan" })).rejects.toThrow(/already linked/);
+  expect(await reopened.getUser("apptwo")).toBeUndefined();
+  await reopened.updateUser("appone", { appProviderId: undefined });
+  expect((await reopened.getUser("appone"))?.appProviderId).toBeUndefined();
+});

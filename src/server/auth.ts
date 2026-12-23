@@ -36,6 +36,7 @@ export async function validateLogin(userStore: UserStore, username: string, pass
         username: user.username,
         displayName: user.displayName,
         role: user.role,
+        appProviderId: user.appProviderId,
         attendingId: user.attendingId,
         servicePrivileges: user.servicePrivileges,
         canAddContacts: user.canAddContacts,
@@ -91,6 +92,7 @@ export async function verifyToken(userStore: UserStore, token: string): Promise<
     username: user.username,
     displayName: user.displayName,
     role: user.role,
+    appProviderId: user.appProviderId,
     attendingId: user.attendingId,
     servicePrivileges: user.servicePrivileges,
     canAddContacts: user.canAddContacts,
@@ -211,7 +213,7 @@ function makeApiKeyUser(username: string, displayName: string, role: Role, privi
 }
 
 function normalizeTokenRole(role: unknown): Role | undefined {
-  if (role === "resident" || role === "attending" || role === "student" || role === "admin") return role;
+  if (role === "resident" || role === "attending" || role === "app" || role === "student" || role === "admin") return role;
   if (role === "viewer") return "resident";
   if (role === "medical-student") return "student";
   return undefined;

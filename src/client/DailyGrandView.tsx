@@ -1,3 +1,4 @@
+import { serviceDisplayName } from "../shared/services";
 import { useMemo } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { addDays, displayDate } from "../shared/date";
@@ -29,7 +30,7 @@ export function DailyGrandView({ state, date }: { state: PlannerState; date: str
         <header><h3>{group}</h3><span>{items.length} {items.length === 1 ? "block" : "blocks"}{unassigned > 0 && ` · ${unassigned} unassigned`}</span></header>
         {!items.length && <p className="grand-empty">No blocks scheduled</p>}
         {items.map(entry => <article key={entry.id} className="grand-entry">
-          <div className="grand-surgeon"><strong>{entry.surgeon}</strong><span>{entry.service} · {entry.location}</span></div>
+          <div className="grand-surgeon"><strong>{entry.surgeon}</strong><span>{serviceDisplayName(entry.service)} · {entry.location}</span></div>
           <div className="grand-time"><strong title={entry.calculatedEnd ? "End time calculated from scheduled cases" : undefined}>{entry.startTime}{entry.endTime && `–${entry.endTime}${entry.calculatedEnd ? "*" : ""}`}</strong>
             <span>{entry.kind}{entry.kind === "OR" ? " start" : ""}</span>
             {entry.kind === "Endoscopy" && !entry.endTime && <span>End time unavailable</span>}</div>

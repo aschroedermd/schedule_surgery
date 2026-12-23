@@ -64,7 +64,7 @@ export function getOpenApiDocument() {
             token: { type: "string" },
             username: { type: "string" },
             displayName: { type: "string" },
-            role: { type: "string", enum: ["resident", "attending", "student", "admin"] },
+            role: { type: "string", enum: ["resident", "attending", "app", "student", "admin"] },
             attendingId: { type: "string", description: "Required for attending accounts; links the account to an attending record." },
             servicePrivileges: {
               type: "object",
@@ -83,7 +83,7 @@ export function getOpenApiDocument() {
           properties: {
             username: { type: "string" },
             displayName: { type: "string" },
-            role: { type: "string", enum: ["resident", "attending", "student", "admin"] },
+            role: { type: "string", enum: ["resident", "attending", "app", "student", "admin"] },
             attendingId: { type: "string" },
             servicePrivileges: {
               type: "object",
@@ -108,14 +108,15 @@ export function getOpenApiDocument() {
             displayName: { type: "string" },
             accountType: {
               type: "string",
-              enum: ["resident", "attending", "student"],
+              enum: ["resident", "attending", "app", "student"],
               description: "Use this for account creation, especially with X-API-Key. Student accounts also create a case-assignable student roster entry. Defaults to resident."
             },
             role: {
               type: "string",
-              enum: ["resident", "attending", "student", "admin"],
-              description: "Browser-admin compatibility field. X-API-Key callers can create resident, attending, or student accounts."
+              enum: ["resident", "attending", "app", "student", "admin"],
+              description: "Browser-admin compatibility field. X-API-Key callers can create resident, attending, APP, or student accounts."
             },
+            appProviderId: { type: "string", description: "Unique profile ID from appTeams linked by the admin. APP service schedules remain view only." },
             attendingId: { type: "string", description: "Required when role is attending." },
             password: { type: "string", description: "Optional permanent password. Cannot be combined with temporaryPassword." },
             temporaryPassword: {
@@ -660,6 +661,50 @@ export function getOpenApiDocument() {
           }
         }
       },
+      "/api/admin/app-roster": {
+        post: {
+          summary: "Create or update a service group or APP profile",
+          description: "Admin browser session only. Omit id to create. For profiles, omit groupId for service-wide membership. Moving a profile retains all of its coverage.",
+          requestBody: { required: true, content: { "application/json": { schema: {
+            type: "object", required: ["kind", "service", "name"],
+            properties: {
+              kind: { type: "string", enum: ["group", "provider"] },
+              service: { type: "string", enum: SERVICE_LINES },
+              id: { type: "string" }, groupId: { type: "string" },
+              name: { type: "string", maxLength: 64 }, label: { type: "string", maxLength: 100 },
+              phoneNumber: { type: "string", maxLength: 32 }, email: { type: "string", maxLength: 160 }
+            }
+          } } } },
+          responses: {
+            "200": { description: "Planner state with updated appTeams" },
+            "400": { description: "Invalid service, group or APP profile" },
+            "403": { description: "Admin browser session required" },
+            "409": { description: "Stale planner version" }
+          }
+        }
+      },
+      "/api/me/app-coverage": {
+        patch: {
+          summary: "Publish up to seven changes to the signed-in APP's own coverage",
+          description: "Requires a linked APP browser session. Use the current value as expected. Values are off, working, an empty string to remove the entry, or HH:mm–HH:mm in Eastern time.",
+          requestBody: { required: true, content: { "application/json": { schema: {
+            type: "object", required: ["providerId", "changes"], additionalProperties: false,
+            properties: {
+              providerId: { type: "string", description: "The linked profile ID from appTeams" },
+              changes: { type: "array", minItems: 1, maxItems: 7, items: {
+                type: "object", required: ["date", "expected", "value"], additionalProperties: false,
+                properties: { date: { type: "string", format: "date" }, expected: { type: "string" }, value: { type: "string" } }
+              } }
+            }
+          } } } },
+          responses: {
+            "200": { description: "Updated planner state" },
+            "400": { description: "Invalid shift or duplicate date" },
+            "403": { description: "Not the linked APP" },
+            "409": { description: "Stale coverage or planner version" }
+          }
+        }
+      },
       "/api/me/api-key": {
         get: {
           summary: "Show whether the current account has an API key",
@@ -1100,7 +1145,7 @@ export function getOpenApiDocument() {
         post: {
           summary: "Create browser user",
           description:
-            "Requires a logged-in admin browser session or the admin X-API-Key. API-key callers can create resident, attending, or student accounts, set servicePrivileges, and set temporaryPassword. Omit both password fields to use the schroeder1 temporary password. Temporary passwords force a password change on next login.",
+            "Requires a logged-in admin browser session or the admin X-API-Key. API-key callers can create resident, attending, APP, or student accounts, set servicePrivileges, and set temporaryPassword. Omit both password fields to use the schroeder1 temporary password. Temporary passwords force a password change on next login.",
           requestBody: {
             required: true,
             content: {
@@ -1136,7 +1181,7 @@ export function getOpenApiDocument() {
         post: {
           summary: "Create multiple browser users",
           description:
-            "Requires a logged-in admin browser session or the admin X-API-Key. API-key callers can create resident, attending, or student accounts, set servicePrivileges, and set temporaryPassword. Omit both password fields to use the schroeder1 temporary password.",
+            "Requires a logged-in admin browser session or the admin X-API-Key. API-key callers can create resident, attending, APP, or student accounts, set servicePrivileges, and set temporaryPassword. Omit both password fields to use the schroeder1 temporary password.",
           requestBody: {
             required: true,
             content: {

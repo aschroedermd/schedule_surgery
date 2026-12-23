@@ -56,7 +56,7 @@ describe("inline schedule editing", () => {
     fill(container.querySelector<HTMLInputElement>('input[type="date"]')!, state.weeks[0].startDate);
     const grand = container.querySelector('.daily-grand')!;
     expect(grand.textContent).toContain("Dr. Patel");
-    expect(grand.textContent).toContain("Vascular");
+    expect(grand.textContent).toContain("Vasc ·");
     expect(grand.textContent).toContain("🚩 Unassigned");
     expect(grand.textContent).not.toContain("200 min");
     expect(container.querySelector('.board-grid')).toBeNull();

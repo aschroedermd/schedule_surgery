@@ -1,4 +1,4 @@
-export type Role = "resident" | "attending" | "student" | "admin";
+export type Role = "resident" | "attending" | "student" | "app" | "admin";
 
 export type ServicePrivilege = "view" | "request" | "edit";
 
@@ -684,7 +684,25 @@ export interface ActivityEvent {
   entityId?: string;
 }
 
+export interface AppShift {
+  providerId?: string;
+  name: string;
+  hours?: string;
+  off?: boolean;
+}
+
+export interface VascularTeam {
+  myProviderId?: import("./appCoverage").ProviderId;
+  coverage: Record<string, AppShift[]>;
+  contact?: { phoneNumber: string; email: string };
+}
+
 export interface PlannerState {
+  /** Read-only service information supplied with authenticated planner responses. */
+  ccvs?: VascularTeam;
+  appTeams?: import("./appCoverage").AppTeam[];
+  appGroups?: import("./appCoverage").AppGroup[];
+  appCoverageOverrides?: import("./appCoverage").CoverageOverrides;
   version: number;
   updatedAt: string;
   settings: Settings;
@@ -768,6 +786,7 @@ export interface UserSummary {
   username: string;
   displayName: string;
   role: Role;
+  appProviderId?: import("./appCoverage").ProviderId;
   attendingId?: string;
   servicePrivileges: ServicePrivileges;
   canAddContacts: boolean;
@@ -786,6 +805,7 @@ export interface SessionUser {
   username: string;
   displayName: string;
   role: Role;
+  appProviderId?: import("./appCoverage").ProviderId;
   attendingId?: string;
   servicePrivileges: ServicePrivileges;
   canAddContacts: boolean;

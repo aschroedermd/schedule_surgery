@@ -18,14 +18,38 @@ import type { PasswordChangeResponse } from "./api";
 import { Attending, Role, ServicePrivilege, ServicePrivileges, UserSummary } from "../shared/types";
 import { comparePersonNames } from "../shared/names";
 
+import { AppRosterAdmin } from "./AppRosterAdmin";
+import { teamLabel, type AppGroup, type RosterChange, type ProviderId } from "../shared/appCoverage";
+
+function ProviderSelect({ groups, users, value, onChange }: { groups: AppGroup[]; users: UserSummary[]; value?: ProviderId; onChange: (id?: ProviderId) => void }) {
+  return <label>Own coverage profile
+    <select value={value ?? ""} onChange={event => onChange(event.target.value as ProviderId || undefined)}>
+      <option value="">Unlinked · view only</option>
+      {groups.filter(group => group.providers.length).map(group =>
+        <optgroup key={group.id} label={teamLabel(group)}>
+          {group.providers.map(provider => {
+            const linked = users.find(user => user.appProviderId === provider.id);
+            return <option key={provider.id} value={provider.id} disabled={Boolean(linked && provider.id !== value)}>
+              {provider.label}{linked && provider.id !== value ? " · linked" : ""}
+            </option>;
+          })}
+        </optgroup>)}
+    </select>
+  </label>;
+}
+
 type AddPrivilegePreset = "view" | "request" | "edit" | "custom" | "clone";
 
 export function UsersTab({
+  groups, initialService, saveRoster,
   token,
   serviceLines,
   attendings,
   onToast
 }: {
+  groups: AppGroup[];
+  initialService: string;
+  saveRoster: (change: RosterChange) => Promise<AppGroup[]>;
   token: string;
   serviceLines: string[];
   attendings: Attending[];
@@ -37,6 +61,7 @@ export function UsersTab({
   const [loadingUsers, setLoadingUsers] = useState(true);
   const [addDraft, setAddDraft] = useState<{
     entries: string;
+    appProviderId?: ProviderId;
     temporaryPassword: string;
     attendingId: string;
     role: Role;
@@ -99,10 +124,14 @@ export function UsersTab({
     await runUsersAction(async () => {
       const entries = parseUserEntries(addDraft.entries);
       if (entries.length === 0) throw new Error("Enter at least one username");
+      if (addDraft.role === "app" && addDraft.appProviderId && entries.length > 1) {
+        throw new Error("Link one account at a time or leave the profiles unlinked for bulk creation.");
+      }
       const servicePrivileges = resolveAddPrivileges();
       const payload = entries.map((entry) => ({
         ...entry,
         role: addDraft.role,
+        appProviderId: addDraft.role === "app" ? addDraft.appProviderId : undefined,
         attendingId: addDraft.role === "attending" ? addDraft.attendingId : undefined,
         temporaryPassword: addDraft.temporaryPassword.trim() || undefined,
         servicePrivileges,
@@ -125,7 +154,7 @@ export function UsersTab({
             .map((creation) => [creation.user.username, creation.temporaryPassword as string])
         )
       }));
-      setAddDraft((current) => ({ ...current, entries: "", temporaryPassword: "" }));
+      setAddDraft((current) => ({ ...current, entries: "", temporaryPassword: "", appProviderId: undefined }));
       onToast(`${created.length} user${created.length === 1 ? "" : "s"} added`);
     });
   }
@@ -138,6 +167,7 @@ export function UsersTab({
         await updateUser(token, username, {
           displayName: draft.displayName,
           role: draft.role,
+          appProviderId: draft.role === "app" ? draft.appProviderId ?? null : undefined,
           attendingId: draft.attendingId,
           servicePrivileges: draft.servicePrivileges,
           canAddContacts: draft.canAddContacts,
@@ -188,6 +218,7 @@ export function UsersTab({
   }
 
   function resolveAddPrivileges(): ServicePrivileges {
+    if (addDraft.role === "app") return buildPrivileges(serviceLines, "view");
     if (addDraft.role === "admin") return buildPrivileges(serviceLines, "edit");
     if (addDraft.preset === "clone") {
       const cloneSource = users.find((user) => user.username === (addDraft.cloneFrom || users[0]?.username));
@@ -207,6 +238,7 @@ export function UsersTab({
       </div>
 
       {error && <div className="alert danger">{error}</div>}
+      <AppRosterAdmin groups={groups} services={serviceLines} initialService={initialService} users={users} save={saveRoster} />
       {loadingUsers && <div className="alert">Loading users...</div>}
 
       {Object.keys(temporaryPasswords).length > 0 && (
@@ -247,10 +279,13 @@ export function UsersTab({
           >
             <option value="resident">resident</option>
             <option value="attending">attending</option>
+            <option value="app">APP</option>
             <option value="student">student</option>
             <option value="admin">admin</option>
           </select>
         </label>
+        {addDraft.role === "app" && <ProviderSelect groups={groups} users={users} value={addDraft.appProviderId}
+          onChange={appProviderId => setAddDraft({ ...addDraft, appProviderId })} />}
         {addDraft.role === "attending" && (
           <label>
             Attending
@@ -278,8 +313,8 @@ export function UsersTab({
         <label>
           Privileges
           <select
-            value={addDraft.preset}
-            disabled={addDraft.role === "admin"}
+            value={addDraft.role === "app" ? "view" : addDraft.preset}
+            disabled={addDraft.role === "admin" || addDraft.role === "app"}
             onChange={(event) => setAddDraft({ ...addDraft, preset: event.target.value as AddPrivilegePreset })}
           >
             <option value="view">View only</option>
@@ -289,7 +324,7 @@ export function UsersTab({
             <option value="clone">Clone user</option>
           </select>
         </label>
-        {addDraft.preset === "clone" && addDraft.role !== "admin" && (
+        {addDraft.preset === "clone" && addDraft.role !== "admin" && addDraft.role !== "app" && (
           <label>
             Copy from
             <select
@@ -321,14 +356,14 @@ export function UsersTab({
           <input
             type="checkbox"
             checked={addDraft.role === "admin" || ((addDraft.role === "resident" || addDraft.role === "attending") && addDraft.canBuildCall)}
-            disabled={addDraft.role === "admin" || addDraft.role === "student"}
+            disabled={addDraft.role === "admin" || addDraft.role === "student" || addDraft.role === "app"}
             onChange={(event) => setAddDraft({ ...addDraft, canBuildCall: event.target.checked })}
           />
           Advanced editor (Call Builder + Blocks)
         </label>
         <label className="contact-permission-field"><input type="checkbox" checked={addDraft.role === "admin" || addDraft.canUseSalzTrack} disabled={addDraft.role === "admin"} onChange={(event) => setAddDraft({ ...addDraft, canUseSalzTrack: event.target.checked })} />SalzTrack access</label>
         <label>Case card access<select value={addDraft.role === "admin" ? "edit" : addDraft.casePreferencesAccess} disabled={addDraft.role === "admin"} onChange={(event) => setAddDraft({ ...addDraft, casePreferencesAccess: event.target.value as CasePreferencesAccess })}><option value="none">No access</option><option value="view">View case cards</option><option value="edit">View and edit case cards</option></select></label>
-        {addDraft.preset === "custom" && addDraft.role !== "admin" && (
+        {addDraft.preset === "custom" && addDraft.role !== "admin" && addDraft.role !== "app" && (
           <div className="privilege-grid add-privilege-grid">
             {serviceLines.map((serviceLine) => (
               <label key={serviceLine}>
@@ -386,6 +421,7 @@ export function UsersTab({
                 >
                   <option value="resident">resident</option>
                   <option value="attending">attending</option>
+                  <option value="app">APP</option>
                   <option value="student">student</option>
                   <option value="admin">admin</option>
                 </select>
@@ -404,6 +440,8 @@ export function UsersTab({
                 </label>
               )}
               <div className="user-privileges">
+              {draft.role === "app" && <ProviderSelect groups={groups} users={users} value={draft.appProviderId}
+                onChange={appProviderId => updateDraft(user.username, { appProviderId })} />}
                 <label className="contact-permission-field">
                   <input
                     type="checkbox"
@@ -417,13 +455,14 @@ export function UsersTab({
                   <input
                     type="checkbox"
                     checked={draft.role === "admin" || ((draft.role === "resident" || draft.role === "attending") && draft.canBuildCall)}
-                    disabled={draft.role === "admin" || draft.role === "student"}
+                    disabled={draft.role === "admin" || draft.role === "student" || draft.role === "app"}
                     onChange={(event) => updateDraft(user.username, { canBuildCall: event.target.checked })}
                   />
                   Advanced editor (Call Builder + Blocks)
                 </label>
                 <label className="contact-permission-field"><input type="checkbox" aria-label={`${user.username} SalzTrack access`} checked={draft.role === "admin" || draft.canUseSalzTrack === true} disabled={draft.role === "admin"} onChange={(event) => updateDraft(user.username, { canUseSalzTrack: event.target.checked })} />SalzTrack access</label>
                 <label>Case card access<select aria-label={`${user.username} case card access`} value={draft.role === "admin" ? "edit" : draft.casePreferencesAccess ?? "none"} disabled={draft.role === "admin"} onChange={(event) => updateDraft(user.username, { casePreferencesAccess: event.target.value as CasePreferencesAccess })}><option value="none">No access</option><option value="view">View case cards</option><option value="edit">View and edit case cards</option></select></label>
+                {draft.role === "app" ? <p>Service schedules are view only. A linked APP can publish their own coverage.</p> : <>
                 <div className="privilege-presets" aria-label={`${user.username} bulk privileges`}>
                   <button type="button" className="secondary-button" onClick={() => setAllPrivileges(user.username, "edit")}>
                     <Pencil size={14} />
@@ -456,6 +495,7 @@ export function UsersTab({
                     </label>
                   ))}
                 </div>
+                </>}
               </div>
               <div className="password-reset">
                 <span>{user.mustChangePassword ? "Change required" : "Stored as hash"}</span>

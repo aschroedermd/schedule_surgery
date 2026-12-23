@@ -1,3 +1,4 @@
+import { myAppTeam, teamLabel } from "../shared/appCoverage";
 import { COVERAGE_ALIASES, COVERAGE_RULES, normalizeCoverageLine, coverageBoundaries } from "../shared/attendingCoverage";
 import { calendarEventOccursOn } from "../shared/calendarEvents";
 import { buildWeekSchedule } from "../shared/scheduler";
@@ -1014,7 +1015,7 @@ export function getAssistantCapabilities(context: AssistantContext) {
     .filter(([, privilege]) => privilege === "request" || privilege === "edit")
     .map(([service]) => service)
     .sort();
-  const linkedResident = context.state.residents.find(
+  const linkedResident = context.user.role === "app" ? undefined : context.state.residents.find(
     (resident) => resident.username?.toLowerCase() === context.user.username.toLowerCase()
   );
   return {
@@ -1064,6 +1065,7 @@ Residency operating model:
 - Weekend resident call always has a chief/senior, mid-level, and intern once published. Friday is 5 p.m.–6 a.m. Saturday; Saturday is 6 a.m.–6 a.m. Sunday; Sunday is 6 a.m.–5 p.m. Night float covers 5 p.m. Sunday through Friday morning, with membership from NFloat and SCC Night rotations.
 - Friday and Saturday call create protected time after the shift: Friday callers are post-call Saturday and Saturday callers are post-call Sunday. Do not apply this planner post-call rule to Sunday day call or ordinary night-float shifts.
 - A missing future weekend resident role means the call schedule is not yet published, not that the role is an ordinary open coverage opportunity.
+- Vasc (Keely or Keeley) is one Vascular resident rotation covering both vascular groups. APP and attending schedules are managed separately by group. CCVS (JSC / Jefferson) APP listings apply only to CCVS. Use get_calendar with the parent service for APP coverage. For CCVS use Vascular. Keep groups separate. Missing dates are unknown. A named APP being off does not establish a gap in coverage. Linked APPs publish only their own coverage from My Schedule.
 - Resident call is shared across General Surgery services. Attending coverage separately tracks EGS, Trauma, SCC, consolidated ACS night, dedicated SecondCall (2nd Call Backup), Breast, Foregut, FMH (CFMH/Franklin Memorial), RBH (CRBH/Rockbridge), Practice (also called Elective/Bariatric), Vascular (CCVS & AC), Pediatrics, and NRV. Practice, Vascular, and Pediatrics belong on the Call tab, not the rounding calendar; NRV belongs there too as the separate New River Valley/Christiansburg surgeon call line. They are independent call lines and every date, including Friday-Sunday, may have separate day and night surgeons. An untimed missing night inherits that date's effective day surgeon; explicitly timed day rows never create night coverage. A missing Friday, Saturday, or Sunday inherits the nearest configured day within that same weekend. Friday-anchored weekend rows are backward-compatible shorthand through Monday 6 AM; NRV begins Friday morning, while the other independent lines begin Friday at 5 PM. These surgeons also appear in muted form on the calendar and in the expanded Call-day team.
 - A profile designated minimally-invasive-fellow is on Davies all year and covers OR cases like a resident, but is not in the resident call pool. The fellow can cover Breast or Foregut call, or primary Practice weekend call, through attending coverage. The untimed Practice weekend shift runs Friday 5 p.m. through Monday 6 a.m.
 - "Endo" can mean two different things: Endoscopy is a resident rotation on the block schedule, while attendings have dated endoscopy blocks on their own schedules. If asked who is "on Endo" for a block, answer only from resident Endoscopy rotation assignments for that block. Do not answer with attendings who have endoscopy blocks, the night team, or a weekend call team.
@@ -2463,7 +2465,13 @@ function getCalendarEntries(
     isoDatesInRange(range.start, range.end).filter((date) => calendarEventOccursOn(event, date))
       .map((date) => ({ ...event, date, event_ref: event.id }))
   ) : [];
-  return { service, range, entries, residencyEvents };
+  const ccvsAppCoverage = service === "Vascular" && !requestedResident && context.state.ccvs
+    ? isoDatesInRange(range.start, range.end).map(date => ({ date, shifts: context.state.ccvs?.coverage[date] ?? [] }))
+    : undefined;
+  const appCoverage = !requestedResident ? context.state.appTeams?.filter(team => team.service === service)
+    .map(team => ({ group: team.name, providers: team.providers.map(person => person.label),
+      days: isoDatesInRange(range.start, range.end).map(date => ({ date, shifts: team.coverage[date] ?? [] })) })) : undefined;
+  return { service, range, entries, residencyEvents, ccvsAppCoverage, appCoverage };
 }
 
 function getVacations(context: AssistantContext, args: Record<string, unknown>) {
@@ -2485,6 +2493,15 @@ function getVacations(context: AssistantContext, args: Record<string, unknown>) 
 
 function getMySchedule(context: AssistantContext, args: Record<string, unknown>) {
   const range = readDateRange(args, context.now, 14, 35);
+  if (context.user.role === "app") {
+    const team = myAppTeam(context.state);
+    const id = team?.myProviderId;
+    if (!id) return { range, message: "No linked APP coverage profile", entries: [] };
+    const entries = isoDatesInRange(range.start, range.end).flatMap(date =>
+      (team.coverage[date] ?? []).filter(row => row.providerId === id)
+        .map(row => ({ date, type: teamLabel(team) + " APP", ...row })));
+    return { range, scope: "Own published APP coverage, Eastern time. Missing dates are unknown.", entries };
+  }
   const resident = context.state.residents.find(
     (candidate) => candidate.username?.toLowerCase() === context.user.username.toLowerCase()
   );
@@ -2648,7 +2665,8 @@ function readDateRange(args: Record<string, unknown>, now = new Date(), defaultD
 }
 
 function readService(args: Record<string, unknown>, currentService: string): string {
-  return readOptionalString(args.service) ?? currentService;
+  const service = readOptionalString(args.service) ?? currentService;
+  return /^(vasc|vascular|keele?y|ccvs|jsc|jefferson)$/i.test(service) ? "Vascular" : service;
 }
 
 function readOptionalString(value: unknown): string | undefined {
@@ -2802,7 +2820,7 @@ const SCHEDULE_TOOLS = [
     function: {
       name: "get_calendar",
       strict: true,
-      description: "Read residency conferences/events with times, locations, meeting links and recurring occurrences, plus call, rounding, off, and note entries from the calendar.",
+      description: "Read APP coverage for a service and its groups, residency conferences/events with times, locations, meeting links and recurring occurrences, plus call, rounding, off, and note entries from the calendar.",
       parameters: {
         type: "object",
         properties: {
@@ -2837,7 +2855,7 @@ const SCHEDULE_TOOLS = [
     function: {
       name: "get_my_schedule",
       strict: true,
-      description: "Read the current signed-in resident or attending's complete personal schedule across all services, independent of the selected service.",
+      description: "Read a linked APP's own published coverage or the current resident or attending's complete personal schedule across all services, independent of the selected service.",
       parameters: {
         type: "object",
         properties: dateProperties,

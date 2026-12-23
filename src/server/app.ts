@@ -1,3 +1,5 @@
+import { ProviderLinkError } from "./userStore";
+import { bootstrapCcvs, applyCoverageUpdate, assertProfileLinks, CoverageError, groupsFor, publishTeam, updateRoster } from "./appRoster";
 import { casePreferencesRouter } from "./casePreferencesApi";
 import { FileCasePreferencesStore, type CasePreferencesStore } from "./casePreferencesStore";
 import { SERVICE_LINES } from "../shared/types";
@@ -883,12 +885,40 @@ export function createApp(
     }
   });
 
+  app.post("/api/admin/app-roster/ccvs-import", requireAuth, requireAdmin, async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const state = await store.load();
+      const updated = bootstrapCcvs(state, req.body);
+      const saved = await commitState(req, addActivity(updated, {
+        ...requestActivityActor(req), activityType: "account", action: "imported CCVS roster",
+        details: "Initial CCVS coverage", entityType: "app-roster"
+      }));
+      res.json({ version: saved.version });
+    } catch (error) { next(error); }
+  });
+
+  app.post("/api/admin/app-roster", requireAuth, requireSessionAdmin, async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const state = await store.load();
+      if (readExpectedVersion(req, state.version) !== state.version) {
+        throw new StateConflictError("The roster changed. Refresh and review your changes.", state.version);
+      }
+      const appGroups = updateRoster(state, req.body);
+      const saved = await commitState(req, addActivity({ ...state, appGroups }, {
+        ...requestActivityActor(req), activityType: "account", action: req.body.id ? "edited APP roster" : "added to APP roster",
+        details: `${req.body.service} · ${req.body.kind} · ${req.body.name}`, entityType: "app-roster"
+      }));
+      res.json(filterStateForUser(saved, req.user));
+    } catch (error) { next(error); }
+  });
+
   app.post("/api/users", requireAuth, requireAdmin, async (req: AuthenticatedRequest, res, next) => {
     try {
       const input = normalizeUserCreationInput(req, req.body);
       const state = await store.load();
       assertAttendingAccountLinks(state, [input]);
       assertStudentAccountLinks(state, [input]);
+      assertProfileLinks(state, [input]);
       const created = await userStore.createUser(input);
       const nextState = addActivity(addStudentRosterEntries(state, [created.user]), {
         ...requestActivityActor(req),
@@ -911,6 +941,7 @@ export function createApp(
       const state = await store.load();
       assertAttendingAccountLinks(state, users);
       assertStudentAccountLinks(state, users);
+      assertProfileLinks(state, users);
       const created = await userStore.createUsers(users);
       const nextState = addActivity(addStudentRosterEntries(state, created.map((item) => item.user)), {
         ...requestActivityActor(req),
@@ -942,9 +973,11 @@ export function createApp(
       };
       assertAttendingAccountLinks(state, [input]);
       assertStudentAccountLinks(state, [input]);
+      assertProfileLinks(state, [req.body]);
       const user = await userStore.updateUser(username, {
         displayName: readOptionalString(req.body.displayName),
         role: isRole(req.body.role) ? req.body.role : undefined,
+        ...("appProviderId" in req.body ? { appProviderId: req.body.appProviderId ?? undefined } : {}),
         attendingId: readOptionalString(req.body.attendingId),
         servicePrivileges: req.body.servicePrivileges,
         canAddContacts: typeof req.body.canAddContacts === "boolean" ? req.body.canAddContacts : undefined,
@@ -1047,6 +1080,29 @@ export function createApp(
   app.get("/api/state", requireAuth, requirePasswordReady, async (req: AuthenticatedRequest, res, next) => {
     try {
       res.json(filterStateForUser(await store.load(), req.user));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.patch("/api/me/app-coverage", requireAuth, requirePasswordReady, async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const user = req.user;
+      if (user?.authType !== "session" || user.role !== "app" || !user.appProviderId) {
+        throw new HttpError(403, "A linked APP account is required.");
+      }
+      const state = await store.load();
+      const appCoverageOverrides = applyCoverageUpdate(state.appCoverageOverrides, user.appProviderId, req.body, groupsFor(state));
+      if (readExpectedVersion(req, state.version) !== state.version) {
+        throw new StateConflictError("Refresh before saving coverage.", state.version);
+      }
+      const saved = await commitState(req, addActivity({ ...state, appCoverageOverrides }, {
+        ...requestActivityActor(req), activityType: "calendar", action: "updated own APP coverage",
+        details: req.body.changes.map((change: { date: string; value: string }) =>
+          `${change.date} ${change.value || "removed"}`).join(", "),
+        entityType: "app-coverage", entityId: user.appProviderId
+      }));
+      res.json(filterStateForUser(saved, user));
     } catch (error) {
       next(error);
     }
@@ -1413,7 +1469,7 @@ export function createApp(
         entityType: "contactRequest",
         entityId: id
       }));
-      res.json(saved);
+      res.json(withAppTeams(saved, req.user));
     } catch (error) {
       next(error);
     }
@@ -1445,7 +1501,7 @@ export function createApp(
         entityType: "contactRequest",
         entityId: id
       }));
-      res.json(saved);
+      res.json(withAppTeams(saved, req.user));
     } catch (error) {
       next(error);
     }
@@ -1471,7 +1527,7 @@ export function createApp(
         entityType: "directoryContact",
         entityId: id
       }));
-      res.json(saved);
+      res.json(withAppTeams(saved, req.user));
     } catch (error) {
       next(error);
     }
@@ -1494,7 +1550,7 @@ export function createApp(
         entityType: "directoryContact",
         entityId: id
       }));
-      res.json(saved);
+      res.json(withAppTeams(saved, req.user));
     } catch (error) {
       next(error);
     }
@@ -1937,7 +1993,7 @@ export function createApp(
         requestActivityActor(req),
         readOptionalString(req.query.service)
       );
-      res.json(await commitState(req, nextState));
+      res.json(await commitResponse(req, nextState));
     } catch (error) {
       next(error);
     }
@@ -1973,7 +2029,7 @@ export function createApp(
         entityType: collection,
         entityId: entity.id
       });
-      res.status(201).json(await commitState(req, withActivity));
+      res.status(201).json(await commitResponse(req, withActivity));
     } catch (error) {
       next(error);
     }
@@ -2002,7 +2058,7 @@ export function createApp(
         entityType: collection,
         entityId: id
       });
-      res.json(await commitState(req, withActivity));
+      res.json(await commitResponse(req, withActivity));
     } catch (error) {
       next(error);
     }
@@ -2023,7 +2079,7 @@ export function createApp(
         entityType: collection,
         entityId: id
       });
-      res.json(await commitState(req, withActivity));
+      res.json(await commitResponse(req, withActivity));
     } catch (error) {
       next(error);
     }
@@ -2042,12 +2098,12 @@ export function createApp(
         .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
       const index = cases.findIndex(candidate => candidate.id === id);
       const order = Math.max(0, Math.min(cases.length - 1, index + (direction === "up" ? -1 : 1))) + 1;
-      if (order === index + 1) { res.json(state); return; }
+      if (order === index + 1) { res.json(withAppTeams(state, req.user)); return; }
       const reordered = applyCaseOrderChange(state, { caseId: id, order });
       // Reordering returns this block to sequential timing, preserving durations.
       const nextState = { ...reordered, cases: reordered.cases.map(candidate =>
         candidate.blockId === surgeryCase.blockId ? { ...candidate, startTimeOverride: "" } : candidate) };
-      res.json(await commitState(req, addActivity(nextState, {
+      res.json(await commitResponse(req, addActivity(nextState, {
         ...requestActivityActor(req), activityType: collectionActivityType("cases"),
         action: "reordered case", details: `Moved case ${direction}`, entityType: "cases", entityId: id
       })));
@@ -2132,7 +2188,7 @@ export function createApp(
         entityType: assignment.kind,
         entityId: assignment.targetId
       });
-      res.status(201).json(await commitState(req, withActivity));
+      res.status(201).json(await commitResponse(req, withActivity));
     } catch (error) {
       next(error);
     }
@@ -2178,7 +2234,7 @@ export function createApp(
           details: "Changed coverage for one case and preserved coverage for the other cases",
           entityType: "case", entityId: surgeryCase.id
         });
-        res.json(await commitState(req, nextState));
+        res.json(await commitResponse(req, nextState));
         return;
       }
       if (req.body.kind !== undefined && req.body.kind !== existing.kind) {
@@ -2219,7 +2275,7 @@ export function createApp(
         entityType: "assignment",
         entityId: id
       });
-      res.json(await commitState(req, withActivity));
+      res.json(await commitResponse(req, withActivity));
     } catch (error) {
       next(error);
     }
@@ -2246,7 +2302,7 @@ export function createApp(
           }
         }
       }
-      res.json(await commitState(req, addActivity({ ...state, assignments }, {
+      res.json(await commitResponse(req, addActivity({ ...state, assignments }, {
         ...requestActivityActor(req), activityType: "assignment", action: "removed assignment",
         details: residentId ? "Removed one assigned person" : "Cleared all people from assignment target", entityType: kind, entityId: targetId
       })));
@@ -2273,7 +2329,7 @@ export function createApp(
         entityType: "assignment",
         entityId: id
       });
-      res.json(await commitState(req, withActivity));
+      res.json(await commitResponse(req, withActivity));
     } catch (error) {
       next(error);
     }
@@ -2351,7 +2407,7 @@ export function createApp(
         entityType: "coverageEntry",
         entityId: entry.id
       });
-      res.status(201).json(await commitState(req, withActivity));
+      res.status(201).json(await commitResponse(req, withActivity));
     } catch (error) {
       next(error);
     }
@@ -2378,7 +2434,7 @@ export function createApp(
         entityType: "coverageEntry",
         entityId: entry.id
       });
-      res.json(await commitState(req, withActivity));
+      res.json(await commitResponse(req, withActivity));
     } catch (error) {
       next(error);
     }
@@ -2403,7 +2459,7 @@ export function createApp(
         entityType: "coverageEntry",
         entityId: id
       });
-      res.json(await commitState(req, withActivity));
+      res.json(await commitResponse(req, withActivity));
     } catch (error) {
       next(error);
     }
@@ -2444,7 +2500,7 @@ export function createApp(
       if (readExpectedVersion(req, state.version) !== state.version) throw new StateConflictError("State changed; refetch before retrying", state.version);
       const matching = state.attendingCoverageAssignments.find(row => coverageSlot(row) === coverageSlot(assignment));
       if (matching?.source === "qgenda") throw new HttpError(409, "Change in QGenda, then sync; this coverage slot is QGenda-owned");
-      if (matching && coveragePayload(matching) === coveragePayload(assignment)) { res.status(200).json(state); return; }
+      if (matching && coveragePayload(matching) === coveragePayload(assignment)) { res.status(200).json(withAppTeams(state, req.user)); return; }
       if (state.attendingCoverageAssignments.some(row => row.id === assignment.id)) throw new HttpError(409, "Assignment id already exists; read it before retrying");
       assertNoCompetingQgendaCoverage(state, assignment);
       assertUniqueAttendingCoverageSlot(state, assignment);
@@ -2459,7 +2515,7 @@ export function createApp(
           entityId: assignment.id
         }
       );
-      res.status(201).json(await commitState(req, nextState));
+      res.status(201).json(await commitResponse(req, nextState));
     } catch (error) {
       next(error);
     }
@@ -2490,7 +2546,7 @@ export function createApp(
           entityId: assignment.id
         }
       );
-      res.json(await commitState(req, nextState));
+      res.json(await commitResponse(req, nextState));
     } catch (error) {
       next(error);
     }
@@ -2513,7 +2569,7 @@ export function createApp(
           entityId: id
         }
       );
-      res.json(await commitState(req, nextState));
+      res.json(await commitResponse(req, nextState));
     } catch (error) {
       next(error);
     }
@@ -2566,7 +2622,7 @@ export function createApp(
         entityType: "coverageRequest",
         entityId: coverageRequest.id
       });
-      res.status(201).json(await commitState(req, withActivity));
+      res.status(201).json(await commitResponse(req, withActivity));
     } catch (error) {
       next(error);
     }
@@ -2604,7 +2660,7 @@ export function createApp(
         entityType: "coverageRequest",
         entityId: id
       });
-      res.json(await commitState(req, withActivity));
+      res.json(await commitResponse(req, withActivity));
     } catch (error) {
       next(error);
     }
@@ -2641,7 +2697,7 @@ export function createApp(
         entityType: "coverageRequest",
         entityId: id
       });
-      res.json(await commitState(req, withActivity));
+      res.json(await commitResponse(req, withActivity));
     } catch (error) {
       next(error);
     }
@@ -2664,7 +2720,7 @@ export function createApp(
         entityType: "coverageRequest",
         entityId: id
       });
-      res.json(await commitState(req, withActivity));
+      res.json(await commitResponse(req, withActivity));
     } catch (error) {
       next(error);
     }
@@ -2684,7 +2740,7 @@ export function createApp(
       assertStudentAssignmentKind(state, claim.scope, claim.residentId);
       assertResidentAvailableForAssignment(state, claim.scope, claim.targetId, claim.residentId);
       const nextState = applyClaim(state, claim, requestActivityActor(req, "resident"));
-      res.status(201).json(await commitState(req, nextState));
+      res.status(201).json(await commitResponse(req, nextState));
     } catch (error) {
       next(error);
     }
@@ -2719,6 +2775,10 @@ export function createApp(
       targetShape: ["AttendingBlock", "Case"]
     });
   });
+
+  async function commitResponse(req: AuthenticatedRequest, state: PlannerState) {
+    return withAppTeams(await commitState(req, state), req.user);
+  }
 
   async function commitState(req: express.Request, state: PlannerState): Promise<PlannerState> {
     const saved = await store.save(state, { expectedVersion: readExpectedVersion(req, state.version) });
@@ -2770,11 +2830,11 @@ export function createApp(
       });
       return;
     }
-    if (error instanceof HttpError || error instanceof SupportError) {
+    if (error instanceof HttpError || error instanceof SupportError || error instanceof CoverageError) {
       res.status(error.status).json({ error: error.message });
       return;
     }
-    if (error instanceof ChatSettingsValidationError || error instanceof CalendarEventValidationError) {
+    if (error instanceof ProviderLinkError || error instanceof ChatSettingsValidationError || error instanceof CalendarEventValidationError) {
       res.status(400).json({ error: error.message });
       return;
     }
@@ -3081,7 +3141,7 @@ function escapeIcsText(value: string): string {
 }
 
 function residentMatchesUser(resident: Resident, user: SessionUser | undefined): boolean {
-  if (!user) return false;
+  if (!user || user.role === "app") return false;
   const username = normalizeUsername(user.username);
   const displayName = normalizeUsername(user.displayName);
   return (
@@ -3164,8 +3224,8 @@ function normalizeUserCreationInput(req: AuthenticatedRequest, input: unknown): 
   let role = user.role;
 
   if (accountType !== undefined) {
-    if (accountType !== "resident" && accountType !== "attending" && accountType !== "student" && accountType !== "user" && accountType !== "medical-student") {
-      throw new HttpError(400, "Account type must be resident, attending, or student");
+    if (accountType !== "resident" && accountType !== "attending" && accountType !== "student" && accountType !== "app" && accountType !== "user" && accountType !== "medical-student") {
+      throw new HttpError(400, "Account type must be resident, attending, APP, or student");
     }
     const accountRole: Role = accountType === "user" ? "resident" : accountType === "medical-student" ? "student" : accountType;
     if (role !== undefined && role !== accountRole) {
@@ -3175,14 +3235,14 @@ function normalizeUserCreationInput(req: AuthenticatedRequest, input: unknown): 
   }
 
   if (req.user?.authType === "apiKey" && role === "admin") {
-    throw new HttpError(403, "API keys can create only resident, attending, or student accounts");
+    throw new HttpError(403, "API keys can create only resident, attending, APP, or student accounts");
   }
 
   return { ...user, role };
 }
 
 function isRole(value: unknown): value is Role {
-  return value === "admin" || value === "attending" || value === "resident" || value === "student";
+  return value === "admin" || value === "attending" || value === "resident" || value === "student" || value === "app";
 }
 
 function assertStudentAccountLinks(state: PlannerState, inputs: Array<{ role?: unknown; username?: unknown }>): void {
@@ -5853,11 +5913,30 @@ function capitalize(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
+function withAppTeams(state: PlannerState, user: AuthenticatedRequest["user"]): PlannerState {
+  const session = user?.authType === "session";
+  const owner = session && user.role === "app" ? user.appProviderId : undefined;
+  const appTeams = groupsFor(state).map(group => publishTeam(group, state.appCoverageOverrides, owner, session));
+  // Preserve the original CCVS response for older clients without exposing other groups.
+  const legacy = appTeams.find(team => team.id === "ccvs");
+  const contact = legacy?.providers.find(person => person.email && person.phoneNumber);
+  state = { ...state, appTeams, ccvs: legacy && {
+    myProviderId: legacy.myProviderId,
+    coverage: Object.fromEntries(Object.entries(legacy.coverage).map(([date, rows]) =>
+      [date, rows.map(({ providerId, ...row }) => row)])),
+    contact: contact?.email && contact.phoneNumber ? { email: contact.email, phoneNumber: contact.phoneNumber } : undefined
+  } };
+  delete state.appGroups;
+  delete state.appCoverageOverrides;
+  return state;
+}
+
 function filterStateForUser(
   state: PlannerState,
-  user: SessionUser | undefined,
+  user: AuthenticatedRequest["user"],
   options: { includeWikiSources?: boolean } = {}
 ): PlannerState {
+  state = withAppTeams(state, user);
   if (!user || user.role === "admin") return state;
   const linkedResident = findResidentForUser(state, user);
   const wikiArticles = state.wikiArticles.filter((article) => article.status === "published");

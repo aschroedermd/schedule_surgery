@@ -2,6 +2,8 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { initialGroup, initialShifts } from "../server/fixtures/appCoverage";
+import { publishTeam } from "../server/appRoster";
 import { CalendarTab } from "./CoverageCalendar";
 import type { CoverageEntry, PlannerState, Resident } from "../shared/types";
 import { createInitialState } from "../server/sampleData";
@@ -181,4 +183,23 @@ describe("Published conferences in the main calendar", () => {
     changeSelect("Calendar view", "main");
     expect(container.querySelector(".residency-calendar-event")).toBeNull();
   });
+});
+
+it("limits CCVS shifts to the Vascular rounding calendar", () => {
+  localStorage.setItem("coverageCalendarMonth", "2026-12");
+  const state = { ...createInitialState(), appTeams: [publishTeam(initialGroup, initialShifts)] };
+  act(() => root.render(<CalendarTab state={state} token="test" selectedService="Vascular"
+    serviceLines={["Vascular", "Davies"]} username="mode-test" isAdmin={false}
+    servicePrivileges={{}} onMutate={async () => {}} />));
+  expect(container.textContent).not.toContain("CCVS APP");
+  function choose(label: string, value: string) {
+    const select = container.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!;
+    select.value = value;
+    act(() => { select.dispatchEvent(new Event("change", { bubbles: true })); });
+  }
+  choose("Calendar view", "service");
+  choose("Rounding service", "Vascular");
+  expect(container.querySelector('[data-date="2026-12-25"]')?.textContent).toContain("Morgan off");
+  choose("Rounding service", "Davies");
+  expect(container.textContent).not.toContain("CCVS APP");
 });

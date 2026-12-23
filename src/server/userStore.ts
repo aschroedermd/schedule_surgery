@@ -1,3 +1,4 @@
+import type { ProviderId } from "../shared/appCoverage";
 import { normalizeCasePreferencesAccess, type CasePreferencesAccess } from "../shared/casePreferences";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
@@ -28,7 +29,20 @@ interface UserStoreData {
   users: StoredUser[];
 }
 
+export class ProviderLinkError extends Error {}
+
+function checkLinks(users: StoredUser[]) {
+  const linked = new Set<ProviderId>();
+  for (const { appProviderId: id } of users) {
+    if (id === undefined) continue;
+    if (typeof id !== "string" || !id.trim()) throw new ProviderLinkError("Unknown APP profile");
+    if (linked.has(id)) throw new ProviderLinkError("That APP profile is already linked to another account.");
+    linked.add(id);
+  }
+}
+
 export interface UpsertUserInput {
+  appProviderId?: ProviderId;
   username: string;
   displayName?: string;
   role?: Role;
@@ -59,7 +73,7 @@ export interface UserStore {
   listUsers(): Promise<UserSummary[]>;
   createUser(input: UpsertUserInput): Promise<UserCreationResult>;
   createUsers(inputs: UpsertUserInput[]): Promise<UserCreationResult[]>;
-  updateUser(username: string, patch: Partial<Pick<UserSummary, "displayName" | "role" | "attendingId" | "servicePrivileges" | "canAddContacts" | "canBuildCall" | "canUseSalzTrack" | "casePreferencesAccess">>): Promise<UserSummary>;
+  updateUser(username: string, patch: Partial<Pick<UserSummary, "appProviderId" | "displayName" | "role" | "attendingId" | "servicePrivileges" | "canAddContacts" | "canBuildCall" | "canUseSalzTrack" | "casePreferencesAccess">>): Promise<UserSummary>;
   updateVoiceDailyLimit(username: string, limit: number): Promise<UserSummary>;
   updatePreferredVoicePreset(username: string, preset: 1 | 2 | 3 | 4 | 5): Promise<UserSummary>;
   deleteUser(username: string): Promise<void>;
@@ -162,13 +176,14 @@ export class FileUserStore implements UserStore {
       }
 
       data.users.push(...created.map(({ stored }) => stored));
+      checkLinks(data.users);
       return created.map(({ stored, temporaryPassword }) => ({ user: toSummary(stored), temporaryPassword }));
     });
   }
 
   async updateUser(
     username: string,
-    patch: Partial<Pick<UserSummary, "displayName" | "role" | "attendingId" | "servicePrivileges" | "canAddContacts" | "canBuildCall" | "canUseSalzTrack" | "casePreferencesAccess">>
+    patch: Partial<Pick<UserSummary, "appProviderId" | "displayName" | "role" | "attendingId" | "servicePrivileges" | "canAddContacts" | "canBuildCall" | "canUseSalzTrack" | "casePreferencesAccess">>
   ): Promise<UserSummary> {
     return this.mutate(async (data) => {
       const user = requireStoredUser(data, username);
@@ -176,7 +191,11 @@ export class FileUserStore implements UserStore {
       user.role = user.username === "admin" ? "admin" : normalizeRole(patch.role ?? user.role);
       user.attendingId = user.role === "attending" ? readOptionalString(patch.attendingId) ?? user.attendingId : undefined;
       if (user.role === "attending" && !user.attendingId) throw new Error("Attending accounts must be linked to an attending");
-      if (patch.servicePrivileges) user.servicePrivileges = normalizePrivileges(patch.servicePrivileges);
+      user.appProviderId = user.role === "app"
+        ? ("appProviderId" in patch ? patch.appProviderId : user.appProviderId) : undefined;
+      checkLinks(data.users);
+      if (user.role === "app") user.servicePrivileges = normalizePrivileges(undefined);
+      else if (patch.servicePrivileges) user.servicePrivileges = normalizePrivileges(patch.servicePrivileges);
       if (typeof patch.canAddContacts === "boolean") user.canAddContacts = user.role === "admin" || patch.canAddContacts;
       if (typeof patch.canUseSalzTrack === "boolean") user.canUseSalzTrack = user.role === "admin" || patch.canUseSalzTrack;
       if (typeof patch.canBuildCall === "boolean") {
@@ -337,7 +356,8 @@ function normalizeUserStoreData(input: UserStoreData | undefined): UserStoreData
       displayName: readOptionalString(user.displayName) ?? username,
       role: username === "admin" ? "admin" : normalizeRole(user.role),
       attendingId: normalizeRole(user.role) === "attending" ? readOptionalString(user.attendingId) : undefined,
-      servicePrivileges: normalizePrivileges(user.servicePrivileges),
+      appProviderId: user.role === "app" ? user.appProviderId : undefined,
+      servicePrivileges: normalizePrivileges(user.role === "app" ? undefined : user.servicePrivileges),
       canUseSalzTrack: username === "admin" || user.canUseSalzTrack === true,
       canAddContacts: username === "admin" || user.canAddContacts === true,
       canBuildCall: username === "admin" || (canBeAdvancedEditor(normalizeRole(user.role)) && user.canBuildCall === true),
@@ -434,9 +454,10 @@ function makeCreatedUser(input: UpsertUserInput, now: string): { stored: StoredU
       username,
       displayName: readOptionalString(input.displayName) ?? username,
       role,
+      appProviderId: role === "app" ? input.appProviderId : undefined,
       attendingId,
       servicePrivileges: normalizePrivileges(
-        role === "admin" ? Object.fromEntries(SERVICE_LINES.map((service) => [service, "edit"])) : input.servicePrivileges
+        role === "admin" ? Object.fromEntries(SERVICE_LINES.map((service) => [service, "edit"])) : role === "app" ? undefined : input.servicePrivileges
       ),
       casePreferencesAccess: normalizeCasePreferencesAccess(input.casePreferencesAccess),
       canUseSalzTrack: role === "admin" || input.canUseSalzTrack === true,
@@ -494,6 +515,7 @@ function toSummary(user: StoredUser): UserSummary {
     username: user.username,
     displayName: user.displayName,
     role: user.role,
+    appProviderId: user.appProviderId,
     attendingId: user.attendingId,
     servicePrivileges: { ...user.servicePrivileges },
     canUseSalzTrack: user.role === "admin" || user.canUseSalzTrack === true,
@@ -522,7 +544,7 @@ function normalizeVoicePreset(value: unknown): 1 | 2 | 3 | 4 | 5 {
 }
 
 function normalizeRole(role: unknown): Role {
-  if (role === "admin" || role === "attending" || role === "student" || role === "resident") return role;
+  if (role === "admin" || role === "attending" || role === "app" || role === "student" || role === "resident") return role;
   if (role === "medical-student") return "student";
   return "resident";
 }

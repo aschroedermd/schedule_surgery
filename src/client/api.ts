@@ -672,6 +672,7 @@ export async function createUser(
     username: string;
     displayName?: string;
     role?: Role;
+    appProviderId?: UserSummary["appProviderId"];
     attendingId?: string;
     password?: string;
     temporaryPassword?: string;
@@ -695,6 +696,7 @@ export async function createUsers(
     username: string;
     displayName?: string;
     role?: Role;
+    appProviderId?: UserSummary["appProviderId"];
     attendingId?: string;
     password?: string;
     temporaryPassword?: string;
@@ -715,7 +717,7 @@ export async function createUsers(
 export async function updateUser(
   token: string,
   username: string,
-  patch: { displayName?: string; role?: Role; attendingId?: string; servicePrivileges?: ServicePrivileges; canAddContacts?: boolean; canBuildCall?: boolean; canUseSalzTrack?: boolean; casePreferencesAccess?: import("../shared/casePreferences").CasePreferencesAccess }
+  patch: { appProviderId?: UserSummary["appProviderId"] | null; displayName?: string; role?: Role; attendingId?: string; servicePrivileges?: ServicePrivileges; canAddContacts?: boolean; canBuildCall?: boolean; canUseSalzTrack?: boolean; casePreferencesAccess?: import("../shared/casePreferences").CasePreferencesAccess }
 ): Promise<UserSummary[]> {
   const result = await request<UsersResponse>(`/api/users/${encodeURIComponent(username)}`, {
     method: "PATCH",
@@ -723,6 +725,18 @@ export async function updateUser(
     body: JSON.stringify(patch)
   });
   return result.users;
+}
+
+export function saveAppRoster(token: string, version: number, change: import("../shared/appCoverage").RosterChange) {
+  return request<PlannerState>("/api/admin/app-roster", {
+    token, method: "POST", headers: { "x-state-version": String(version) }, body: JSON.stringify(change)
+  });
+}
+
+export function publishAppCoverage(token: string, update: import("../shared/appCoverage").CoverageUpdate) {
+  return request<PlannerState>("/api/me/app-coverage", {
+    token, method: "PATCH", body: JSON.stringify(update)
+  });
 }
 
 export async function submitContact(

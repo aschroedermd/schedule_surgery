@@ -1110,3 +1110,21 @@ describe("daily chat quota", () => {
     await expect(store.getVoiceQuota("cblue", "2026-07-29", 3)).resolves.toEqual({ used: 0, remaining: 3 });
   });
 });
+
+it("separates personal APP coverage from CCVS calendar listings and contact data", () => {
+  const state = createInitialState();
+  state.ccvs = { myProviderId: "ccvs-taylor", coverage: {
+    "2026-12-22": [{ name: "Taylor", hours: "08:00–15:30" }, { name: "Morgan" }]
+  }, contact: { phoneNumber: "555-0100", email: "test@example.org" } };
+  state.appTeams = [{ id: "ccvs", service: "Vascular", name: "CCVS", myProviderId: "ccvs-taylor",
+    providers: [{ id: "ccvs-taylor", label: "Taylor", name: "Taylor" }],
+    coverage: { "2026-12-22": [{ providerId: "ccvs-taylor", name: "Taylor", hours: "08:00–15:30" }] } }];
+  const args = { start_date: "2026-12-22", end_date: "2026-12-23", service: "Vasc" };
+  const results = refreshScheduleLookups(["get_my_schedule", "get_calendar"].map(tool => ({ tool, arguments: args })),
+    { state, user: { ...user, role: "app" }, serviceLine: "Davies" });
+  expect(results[0].result).toMatchObject({ entries: [{ name: "Taylor", hours: "08:00–15:30" }] });
+  expect(results[1].result).toMatchObject({ ccvsAppCoverage: [
+    { date: "2026-12-22", shifts: state.ccvs.coverage["2026-12-22"] }, { date: "2026-12-23", shifts: [] }
+  ] });
+  expect(JSON.stringify(results)).not.toContain("test@example.org");
+});

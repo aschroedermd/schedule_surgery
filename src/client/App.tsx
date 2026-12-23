@@ -1,3 +1,7 @@
+import { AppCoverageEditor } from "./AppCoverageEditor";
+import { myAppTeam } from "../shared/appCoverage";
+import { publishAppCoverage, saveAppRoster } from "./api";
+import { ServiceDay, ServiceTeams, TeamInfo } from "./ServiceTeams";
 import { PlannerNavigation } from "./PlannerNavigation";
 import { CasePreferencesTab } from "./CasePreferencesTab";
 import { casePreferencesAccess } from "../shared/casePreferences";
@@ -5,7 +9,7 @@ import { clearTargetAssignments } from "./api";
 import { AttendingCoverageDetails } from "./AttendingCoverageDetails";
 import { SupportDashboard } from "./SupportDashboard";
 import { ResidentPicker } from "./ResidentPicker";
-import { getAssignmentService, isOperativeResident } from "../shared/services";
+import { getAssignmentService, isOperativeResident, serviceDisplayName } from "../shared/services";
 import BoardsTesterAccount, { BoardsTesterPage } from './BoardsTesterAccount';
 import {
   CalendarDays,
@@ -200,9 +204,11 @@ export function App() {
   const [schedule, setSchedule] = useState<WeekSchedule | undefined>();
   const [selectedWeekId, setSelectedWeekId] = useState("");
   const [selectedService, setSelectedService] = useState(() => getStoredServiceLine() ?? DEFAULT_SERVICE_LINE);
-  const [activeTab, setActiveTab] = useState<Tab>(() => getInitialTab(window.location.search));
+  const [activeTab, setActiveTab] = useState<Tab>(() =>
+    session?.role === "app" && !window.location.search ? "my" : getInitialTab(window.location.search));
   const [isScheduleEditorOpen, setIsScheduleEditorOpen] = useState(false);
   const [error, setError] = useState<string | undefined>();
+  const [coverageDirty, setCoverageDirty] = useState(false);
   const [casePreferenceDraftOpen, setCasePreferenceDraftOpen] = useState(false);
   const [toast, setToast] = useState<string | undefined>();
   const [pendingAction, setPendingAction] = useState<string | undefined>();
@@ -285,6 +291,7 @@ export function App() {
     setGoldStarCelebration(undefined);
     checkedGoldStarReceiptForRef.current = undefined;
     setSession(nextSession);
+    if (nextSession.role === "app" && !window.location.search) setActiveTab("my");
   }
 
   function celebrateGoldStarDelivery(recipientName: string) {
@@ -496,6 +503,7 @@ export function App() {
   }
 
   function handleSelectTab(tab: Tab) {
+    if (tab !== activeTab && coverageDirty && !window.confirm("Discard your unpublished APP coverage changes?")) return;
     if (tab !== activeTab && casePreferenceDraftOpen && !window.confirm("Discard the unsaved case preference draft and leave this tab?")) return;
     setActiveTab(tab);
     window.scrollTo({ top: 0, behavior: "auto" });
@@ -799,7 +807,19 @@ export function App() {
           onCopied={(message) => setToast(message)}
         />
       )}
-      {activeTab === "my" && (
+      {activeTab === "my" && session.role === "app" && (
+        <AppCoverageEditor key={myAppTeam(state)?.myProviderId ?? "unlinked"} state={state} onDirty={setCoverageDirty}
+          publish={async update => {
+            try {
+              const saved = await publishAppCoverage(session.token, update);
+              await refresh(saved);
+            } catch (error) {
+              if (error instanceof ConflictError) await refresh();
+              if (!handleExpiredSession(error)) throw error;
+            }
+          }} />
+      )}
+      {activeTab === "my" && session.role !== "app" && (
         <MyScheduleTab
           state={state}
           schedule={schedule}
@@ -875,7 +895,19 @@ export function App() {
       {activeTab === "interactions" && isAdmin && <SupportDashboard token={session.token} username={session.username} />}
       {activeTab === "activity" && isAdmin && <ActivityTab state={state} />}
       {activeTab === "users" && isAdmin && (
-        <UsersTab token={session.token} serviceLines={serviceLines} attendings={state.attendings} onToast={(message) => setToast(message)} />
+        <UsersTab groups={state.appTeams ?? []} initialService={selectedService}
+          saveRoster={async change => {
+            try {
+              const saved = await saveAppRoster(session.token, state.version, change);
+              setState(saved);
+              stateVersionRef.current = saved.version;
+              return saved.appTeams ?? [];
+            } catch (error) {
+              if (error instanceof ConflictError) await refresh();
+              handleExpiredSession(error);
+              throw error;
+            }
+          }} token={session.token} serviceLines={serviceLines} attendings={state.attendings} onToast={(message) => setToast(message)} />
       )}
       {activeTab === "account" && (
         <AccountTab
@@ -1125,7 +1157,7 @@ function ServiceLinePicker({
       >
         {serviceLines.map((serviceLine) => (
           <option key={serviceLine} value={serviceLine}>
-            {serviceLine}
+            {serviceDisplayName(serviceLine)}
           </option>
         ))}
       </select>
@@ -1288,6 +1320,7 @@ export function BoardTab({
         </nav>
       </div>
       {showDailyGrand ? <DailyGrandView state={state} date={grandDate} /> : <>
+      <ServiceTeams state={state} service={selectedService} monday={schedule.week.startDate} />
       <div className="mobile-day-selector" role="tablist" aria-label="Select day of week">
         {dayNames.map((name, idx) => {
           const day = schedule.days[idx];
@@ -1343,6 +1376,7 @@ export function BoardTab({
               </button>
             </header>
 
+            <ServiceDay state={state} service={selectedService} date={day.date} />
             {showScheduleEditor && (canEdit || editableAttendingId) && <AddScheduleItem
               key={`${schedule.week.id}-${day.date}-${selectedService}`} state={state} weekId={schedule.week.id} date={day.date}
               selectedService={selectedService} editableAttendingId={canEdit ? undefined : editableAttendingId} token={token} onMutate={onMutate}
@@ -1521,8 +1555,9 @@ function MyScheduleTab({
       <section className="my-schedule-page">
         <div className="my-schedule-header">
           <div><p className="eyebrow">Attending schedule</p><h2>{attending.name}</h2></div>
-          <span className="service-line-chip">{attending.service}</span>
+          <span className="service-line-chip">{serviceDisplayName(attending.service)}</span>
         </div>
+        <ServiceTeams state={state} service={attending.service} monday={schedule.week.startDate} expanded />
         <section className="editor-panel">
           <h2>My O.R. cases</h2>
           {cases.length === 0 ? <p className="muted-copy">No O.R. cases this week.</p> : (
@@ -1555,7 +1590,7 @@ function MyScheduleTab({
             <div className="entity-list">
               {attendingCoverage.map((assignment) => (
                 <div key={assignment.id} className="compact-entity"><div>
-                  <strong>{assignment.line === "ACS" && assignment.role === "primary" ? "ACS call" : assignment.line}</strong>
+                  <strong>{assignment.line === "ACS" && assignment.role === "primary" ? "ACS call" : serviceDisplayName(assignment.line)}</strong>
                   <span>{displayDate(assignment.date)} · {assignment.role === "backup" ? "backup · " : ""}{formatCoverageShift(assignment.shift)}</span>
                 </div></div>
               ))}
@@ -1601,6 +1636,12 @@ function MyScheduleTab({
   const unavailable = (resident.unavailable ?? []).filter(
     (block) => block.date <= weekEndDate && (block.endDate ?? block.date) >= schedule.week.startDate
   );
+  const myTeams = state.appTeams?.filter(({ service }) =>
+    [...weekDates].some(date => isResidentOnService(resident, service, date)) ||
+    personalSchedule.days.some(day => day.blocks.some(block =>
+      block.attending.service === service && (block.assignment?.residentId === resident.id ||
+        block.cases.some(item => item.assignments.some(assignment => assignment.residentId === resident.id)))
+    )) || clinics.some(({ clinic }) => clinic.service === service));
   const fellowCallCoverage = isMinimallyInvasiveFellow(resident)
     ? state.attendingCoverageAssignments
         .filter((assignment) => assignment.fellowResidentId === resident.id && weekDates.has(assignment.date))
@@ -1626,6 +1667,7 @@ function MyScheduleTab({
         </div>
       </div>
 
+      {myTeams?.map(team => <TeamInfo key={team.id} state={state} team={team} monday={schedule.week.startDate} expanded />)}
       <div className="my-schedule-grid">
         <section className="editor-panel">
           <h2>O.R.</h2>
@@ -1691,7 +1733,7 @@ function MyScheduleTab({
                 {fellowCallCoverage.map((assignment) => (
                   <div key={assignment.id} className="compact-entity">
                     <div>
-                      <strong>{assignment.line} call · {displayDate(assignment.date)}</strong>
+                      <strong>{serviceDisplayName(assignment.line)} call · {displayDate(assignment.date)}</strong>
                       <span>{assignment.role === "backup" ? "backup · " : ""}{formatCoverageShift(assignment.shift, assignment.line)}{assignment.startTime ? ` · ${assignment.startTime}–${assignment.endTime} (${assignment.endDate}, New York)` : ""}</span>
                     </div>
                   </div>
@@ -1727,7 +1769,7 @@ function MyScheduleTab({
             <div className="entity-list">
               {rotations.map((rotation) => (
                 <div key={rotation.id} className="compact-entity"><div>
-                  <strong>{rotation.service}</strong>
+                  <strong>{serviceDisplayName(rotation.service)}</strong>
                   <span>Block {rotation.blockNumber} · {displayDate(rotation.startDate)}-{displayDate(rotation.endDate)}</span>
                 </div></div>
               ))}
@@ -2436,7 +2478,7 @@ function AttendingCoveragePanel({
                 });
               }}
             >
-              {ATTENDING_COVERAGE_LINES.map((line) => <option key={line} value={line}>{line === "ACS" ? "ACS call" : line === "Practice" ? "Practice / Elective" : line}</option>)}
+              {ATTENDING_COVERAGE_LINES.map((line) => <option key={line} value={line}>{line === "ACS" ? "ACS call" : line === "Practice" ? "Practice / Elective" : serviceDisplayName(line)}</option>)}
             </select>
           </label>
           <label>
@@ -2528,7 +2570,7 @@ function AttendingCoveragePanel({
                   return (
                     <div key={assignment.id} className="attending-coverage-line">
                       <span className={`coverage-line-badge line-${assignment.line.toLowerCase()}`}>
-                        {assignment.line === "ACS" && assignment.role === "primary" ? "ACS call" : assignment.line}
+                        {assignment.line === "ACS" && assignment.role === "primary" ? "ACS call" : serviceDisplayName(assignment.line)}
                       </span>
                       <strong>{clinician ? getResidentLastName(clinician.name) : "Unknown"}</strong>
                       {assignment.fellowResidentId && <span className="qgenda-badge">MI fellow</span>}
@@ -3428,7 +3470,7 @@ export function ResidentScheduleTab({
             {getBlockServiceGroups(state.residents, selectedBlock).map((group) => (
               <article key={group.service} className="block-service-group">
                 <div className="block-service-title">
-                  <strong>{group.service}</strong>
+                  <strong>{serviceDisplayName(group.service)}</strong>
                   <span>{group.residents.length}</span>
                 </div>
                 <div className="block-resident-list">
@@ -3836,7 +3878,7 @@ function AttendingsSetup({
                     : attending.coverageLines.filter((candidate) => candidate !== line)
                 })}
               />
-              <span>{line}</span>
+              <span>{serviceDisplayName(line)}</span>
             </label>
           ))}
         </div>
@@ -3934,7 +3976,7 @@ function AttendingCoverageLinesEditor({
                 checked={attending.coverageLines?.includes(line) ?? false}
                 onChange={(event) => toggleLine(line, event.target.checked)}
               />
-              <span>{line}</span>
+              <span>{serviceDisplayName(line)}</span>
             </label>
           ))}
           <label>
@@ -4215,7 +4257,7 @@ function formatResidentOption(resident: Resident, selectedService: string, date?
 }
 
 function formatServiceTags(serviceTags: string[]): string {
-  return serviceTags.length ? serviceTags.join(", ") : "no service";
+  return serviceTags.length ? serviceTags.map(serviceDisplayName).join(", ") : "no service";
 }
 
 function residentLabel(state: PlannerState, residentId: string): string {
@@ -4264,6 +4306,7 @@ function formatResidentSourceTag(resident: Pick<Resident, "rosterKind" | "source
 }
 
 function findResidentForSession(state: PlannerState, session: PlannerSession): Resident | undefined {
+  if (session.role === "app") return undefined;
   const username = normalizeUsernameInput(session.username);
   const displayName = normalizePersonName(session.displayName);
   return (
@@ -4855,6 +4898,7 @@ function clampPriority(value: number): 1 | 2 | 3 | 4 | 5 {
 }
 
 export function getAccountRoleLabel(role: Role, resident?: Pick<Resident, "trainingLevel">): string {
+  if (role === "app") return "APP";
   if (role === "student" || resident?.trainingLevel === "Student") return "Student";
   if (role === "resident") return resident?.trainingLevel ? `Resident · ${resident.trainingLevel}` : "Resident";
   return role === "admin" ? "Admin" : "Attending";
@@ -4906,6 +4950,7 @@ function storeSession(session: PlannerSession) {
 }
 
 function resolveSessionServiceLine(state: PlannerState, session: PlannerSession, fallback: string): string {
+  if (session.role === "app") return myAppTeam(state)?.service ?? getStoredServiceLine(session.username) ?? fallback;
   return (
     getSessionResidentServiceLine(state, session) ??
     (session.attendingId ? state.attendings.find((attending) => attending.id === session.attendingId)?.service : undefined) ??
@@ -4973,7 +5018,7 @@ function isKnownServiceLine(serviceLine: string | null | undefined): serviceLine
 }
 
 function isRole(role: string | null): role is Role {
-  return role === "admin" || role === "attending" || role === "resident" || role === "student";
+  return role === "admin" || role === "attending" || role === "resident" || role === "student" || role === "app";
 }
 
 function parseStoredPrivileges(value: string | null): PlannerSession["servicePrivileges"] {

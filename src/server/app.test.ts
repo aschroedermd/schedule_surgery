@@ -1,3 +1,4 @@
+import { initialGroup, initialShifts } from "./fixtures/appCoverage";
 import request from "supertest";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
@@ -945,8 +946,86 @@ describe("planner API", () => {
     );
   });
 
+  it("manages groups and APPs across services while keeping profile ownership and shifts", async () => {
+    const app = createApp(new MemoryStateStore({ ...createInitialState(), appGroups: [initialGroup], appCoverageOverrides: initialShifts }));
+    const admin = { authorization: "Bearer " + await loginOnApp(app, "admin", "admin-dev-password") };
+    const path = "/api/admin/app-roster";
+    const group = { kind: "group", service: "Peds", name: "Inpatient" };
+    const made = await request(app).post(path).set(admin).send(group).expect(200);
+    const groupId = made.body.appTeams.find((item: { service: string }) => item.service === "Peds").id;
+    await request(app).post(path).set(admin).send({ ...group, name: " inpatient " }).expect(400);
+    const provider = { kind: "provider", service: "Peds", groupId, name: "Taylor", label: "Alex Taylor, NP", email: "np@example.org" };
+    await request(app).post(path).set(admin).send({ ...provider, service: "Davies" }).expect(400);
+    const added = await request(app).post(path).set(admin).send(provider).expect(200);
+    const id = added.body.appTeams.find((item: { id: string }) => item.id === groupId).providers[0].id;
+    await request(app).post("/api/users").set(admin).send({
+      username: "newapp", role: "app", appProviderId: "missing", password: "Example-2026"
+    }).expect(400);
+    await request(app).post("/api/users").set(admin).send({
+      username: "newapp", role: "app", appProviderId: id, password: "Example-2026"
+    }).expect(201);
+    const auth = { authorization: "Bearer " + await loginOnApp(app, "newapp", "Example-2026") };
+    await request(app).post(path).set(auth).send(group).expect(403);
+    const date = "2026-12-22";
+    const patch = { providerId: id, changes: [{ date, expected: "", value: "09:00–15:30" }] };
+    const published = await request(app).patch("/api/me/app-coverage").set(auth).send(patch).expect(200);
+    expect(published.body.appTeams.find((item: { myProviderId?: string }) => item.myProviderId)).toMatchObject({
+      name: "Inpatient", myProviderId: id, coverage: { [date]: [{ name: "Taylor", providerId: id, hours: "09:00–15:30" }] }
+    });
+    expect(published.body.ccvs.coverage[date]).toHaveLength(2);
+    await request(app).post(path).set(admin).send({ ...group, id: groupId, name: "Consults" }).expect(200);
+    await request(app).post(path).set(admin).send({ ...provider, id, groupId: undefined, service: "ICU", name: "Taylor NP" }).expect(200);
+    const after = await request(app).get("/api/state").set(auth).expect(200);
+    expect(after.body.appTeams).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: "Consults", providers: [], coverage: {} }),
+      expect.objectContaining({ service: "ICU", serviceWide: true, myProviderId: id,
+        coverage: { [date]: [{ providerId: id, name: "Taylor NP", hours: "09:00–15:30" }] } })
+    ]));
+    const viewer = await request(app).get("/api/state").set("x-api-key", "test-viewer-api-key").expect(200);
+    expect(JSON.stringify(viewer.body)).not.toContain("np@example.org");
+    expect(viewer.body.appGroups).toBeUndefined();
+  });
+
+  it("supports APP logins without adding residents or granting call builder access", async () => {
+    const app = createApp(new MemoryStateStore({ ...createInitialState(), appGroups: [initialGroup], appCoverageOverrides: initialShifts }));
+    const created = await request(app).post("/api/users").set("x-api-key", "test-admin-api-key")
+      .send({ username: "testapp", accountType: "app", password: "Example-2026", canBuildCall: true })
+      .expect(201);
+    expect(created.body.user).toMatchObject({ role: "app", canBuildCall: false });
+    const login = await request(app).post("/api/auth/login")
+      .send({ username: "testapp", password: "Example-2026" }).expect(200);
+    expect(login.body.role).toBe("app");
+    const { body } = await request(app).get("/api/state").set("Authorization", `Bearer ${login.body.token}`).expect(200);
+    expect(body.residents.some((row: { username?: string }) => row.username === "testapp")).toBe(false);
+    expect(body.ccvs.contact.email).toBeTruthy();
+    expect(body.ccvs.coverage["2027-01-01"]).toEqual([{ name: "Morgan", off: true }]);
+  });
+
+  it("limits an APP session to its live profile link and prevents service writes", async () => {
+    const app = createApp(new MemoryStateStore({ ...createInitialState(), appGroups: [initialGroup], appCoverageOverrides: initialShifts }));
+    const admin = { "x-api-key": "test-admin-api-key" };
+    await request(app).post("/api/users").set(admin).send({
+      username: "appowner", role: "app", appProviderId: "ccvs-morgan", password: "Example-2026",
+      servicePrivileges: { Vascular: "edit", Davies: "edit" }
+    }).expect(201);
+    const token = await loginOnApp(app, "appowner", "Example-2026");
+    const auth = { authorization: `Bearer ${token}` };
+    const patch = { providerId: "ccvs-morgan", changes: [{ date: "2026-12-22", expected: "working", value: "off" }] };
+    const endpoint = "/api/me/app-coverage";
+    await request(app).patch(endpoint).set(auth).send({ ...patch, providerId: "ccvs-taylor" }).expect(403);
+    await request(app).post("/api/assignments").set(auth)
+      .send({ kind: "case", targetId: "case_chen_whipple", residentId: "any" }).expect(403);
+    const saved = await request(app).patch(endpoint).set(auth).send(patch).expect(200);
+    expect(saved.body.ccvs.coverage["2026-12-22"]).toEqual([
+      { name: "Taylor", hours: "08:00–15:30" }, { name: "Morgan", off: true }
+    ]);
+    await request(app).patch(endpoint).set(auth).send(patch).expect(409);
+    await request(app).patch("/api/users/appowner").set(admin).send({ appProviderId: null }).expect(200);
+    await request(app).patch(endpoint).set(auth).send(patch).expect(403);
+  });
+
   it("creates a case-assignable roster entry for student accounts", async () => {
-    const app = createApp(new MemoryStateStore(createInitialState()));
+    const app = createApp(new MemoryStateStore({ ...createInitialState(), appGroups: [initialGroup], appCoverageOverrides: initialShifts }));
 
     const created = await request(app)
       .post("/api/users")
@@ -990,6 +1069,10 @@ describe("planner API", () => {
       .send({ username: "medstudent1", password: "TempStudent-2026" })
       .expect(200);
     expect(login.body).toEqual(expect.objectContaining({ role: "student" }));
+    const token = await loginOnApp(app, "medstudent1", "TempStudent-2026");
+    const signedIn = await request(app).get("/api/state").set("authorization", `Bearer ${token}`).expect(200);
+    expect(signedIn.body.ccvs.contact).toMatchObject({ phoneNumber: expect.any(String), email: expect.any(String) });
+    expect(stateResponse.body.ccvs.contact).toBeUndefined();
   });
 
   it("creates or reuses a manually entered student for case and clinic assignments", async () => {

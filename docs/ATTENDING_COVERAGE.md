@@ -16,7 +16,7 @@ aliases, display priority, allowed shifts/roles and timing rules. `/api/agent-gu
 | --- | --- | --- |
 | ACS | ACS Night | EGS Night, Trauma Night, SCC Night, Unassigned – Night |
 | Practice | Practice / Bariatric | Elective, Practice/Bariatric |
-| Vascular | Vascular — CCVS & AC | CCVS & AC |
+| Vascular | Vasc | Vasc, CCVS & AC, Vascular — CCVS & AC |
 | Pediatrics | Pediatric Surgery | Ped Surg, Pediatric Surgery |
 | EGS | EGS Day | EGS Day |
 | Trauma | Trauma Day | Trauma Day |

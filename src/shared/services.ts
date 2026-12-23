@@ -5,6 +5,10 @@ import { comparePersonNames } from "./names";
 export const DEFAULT_SERVICE_LINE: ServiceLine = "Davies";
 export const ENDOSCOPY_SERVICE_LINE: ServiceLine = "ENDO";
 
+export function serviceDisplayName(service: string): string {
+  return service === "Vascular" ? "Vasc" : service;
+}
+
 export function isServiceLine(value: string | undefined): value is ServiceLine {
   return Boolean(value && SERVICE_LINES.includes(value as ServiceLine));
 }

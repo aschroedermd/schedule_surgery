@@ -7928,3 +7928,68 @@ h2 {
 .mobile-menu-tile:active { background: var(--bg-muted); }
 .mobile-menu-trigger:focus-visible, .mobile-menu-close:focus-visible, .mobile-menu-tile:focus-visible { outline: 3px solid var(--border-focus); outline-offset: 2px; }
 @media print { .mobile-bottom-nav, .mobile-menu-dialog { display: none !important; } }
+
+.ccvs-info {
+  margin-block: .5rem;
+  border: 1px solid var(--border-color);
+  border-radius: .75rem;
+  background: var(--bg-surface);
+  font-size: .9rem;
+  overflow-wrap: anywhere;
+}
+.ccvs-info summary { padding: .75rem 1rem; cursor: pointer; font-weight: 700; }
+.ccvs-info summary span { margin-left: .75rem; color: var(--text-muted); font-weight: 400; }
+.ccvs-body { display: grid; gap: .6rem; padding: 0 1rem 1rem; }
+.keely-scope { border-left: 3px solid var(--color-primary); padding: .4rem .75rem; background: var(--bg-surface-hover); }
+.ccvs-contact { display: flex; flex-wrap: wrap; gap: .35rem 1rem; }
+.ccvs-contact a { color: var(--text-chip-note); text-decoration: underline; }
+.ccvs-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .4rem; }
+.ccvs-grid button { display: flex; flex-direction: column; background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: .5rem; padding: .4rem; min-width: 0; text-align: left; color: var(--text-main); cursor: pointer; }
+.ccvs-grid button[aria-pressed="true"] { border-color: var(--color-primary); box-shadow: inset 0 0 0 1px var(--color-primary); }
+.ccvs-grid button > .ccvs-day { width: 100%; }
+.ccvs-grid button > small { margin-top: .5rem; }
+.ccvs-grid time, .ccvs-body small { color: var(--text-muted); font-size: .82rem; }
+.ccvs-day {
+  display: grid;
+  gap: .15rem;
+  margin-block: .3rem;
+  padding: .4rem .5rem;
+  border-radius: .4rem;
+  background: var(--bg-chip-note);
+  color: var(--text-chip-note);
+  font-size: .8rem;
+  overflow-wrap: anywhere;
+}
+.ccvs-off { color: var(--text-chip-off); background: var(--bg-chip-off); font-weight: 700; }
+@media (max-width: 1000px) {
+  .ccvs-grid { grid-template-columns: 1fr; gap: 0; }
+  .ccvs-grid > button { display: grid; align-items: center; grid-template-columns: 6rem 1fr; padding: .3rem; min-height: 44px; }
+  .ccvs-info summary span { display: block; margin-left: 1rem; }
+}
+
+.app-week { display: grid; gap: .85rem; background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 14px; padding: clamp(.65rem, 2vw, 1.25rem); }
+.app-week h2 { margin: 0; }
+.app-week fieldset { min-width: 0; border: 0; margin: 0; padding: 0; }
+.app-week-body { display: grid; gap: .5rem; }
+.app-week-actions, .app-shift, .app-shift-times { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.app-shift { border-top: 1px solid var(--border-color); padding: .5rem; }
+.app-shift > div:first-child { flex: 0 1 12rem; }
+.app-shift small { display: block; color: var(--text-muted); }
+.app-shift[data-changed="true"] { background: var(--bg-chip-note); border-left: 3px solid var(--text-chip-note); }
+.app-week :is(select,input) { width: auto; min-width: 0; min-height: 40px; }
+.app-week [role="alert"] { color: var(--text-chip-off); }
+@media (max-width: 600px) {
+  .app-shift > div:first-child { flex: 1 1 7rem; }
+  .app-shift-times { width: 100%; }
+  .app-shift-times input { flex: 1 1 0; }
+}
+
+.app-roster-admin { padding: 1rem; background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 12px; min-width: 0; }
+.app-roster-admin summary { font-weight: 700; cursor: pointer; }
+.app-roster-admin fieldset { display: grid; gap: .85rem; margin: 1rem 0 0; padding: 0; min-width: 0; border: 0; }
+.roster-fields, .roster-person { display: flex; gap: .75rem; flex-wrap: wrap; align-items: end; }
+.roster-person { border-top: 1px solid var(--border-color); align-items: center; padding-block: .4rem; }
+.roster-person span { flex: 1; color: var(--text-muted); }
+.app-roster-admin label { display: grid; gap: .3rem; flex: 1 1 12rem; min-width: 0; }
+.app-roster-admin :is(select,input) { min-width: 0; width: 100%; }
+.app-roster-admin [role="alert"] { color: var(--text-chip-off); }

@@ -1,3 +1,4 @@
+import { matchesTeam, TeamInfo } from "./ServiceTeams";
 import { Check, Pencil, Phone, Plus, Search, Trash2, X } from "lucide-react";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import {
@@ -41,6 +42,8 @@ export function ContactsTab({
     [typeContacts]
   );
   const normalizedQuery = query.trim().toLocaleLowerCase();
+  const teams = (state.appTeams ?? []).filter(team => directoryFilter !== "Residents" &&
+    (normalizedQuery ? matchesTeam(team, normalizedQuery) : directoryFilter !== "Hospital"));
   const filteredContacts = typeContacts.filter((contact) =>
     !normalizedQuery || [
       contact.name,
@@ -172,6 +175,8 @@ export function ContactsTab({
         </nav>
       )}
 
+      {teams.map(team => <TeamInfo key={team.id + Boolean(normalizedQuery)} team={team}
+        state={state} expanded={Boolean(normalizedQuery)} />)}
       <div className="contact-groups" aria-live="polite">
         {grouped.map(({ category, contacts }) => (
           <section className="contact-group" id={contactCategoryId(category)} key={category}>
@@ -197,7 +202,7 @@ export function ContactsTab({
             </div>
           </section>
         ))}
-        {grouped.length === 0 && (
+        {!teams.length && grouped.length === 0 && (
           <div className="contacts-empty">
             <Search size={28} />
             <strong>{query ? "No contacts found" : `No ${directoryFilter === "All" ? "" : `${directoryFilter} `}contacts yet`}</strong>

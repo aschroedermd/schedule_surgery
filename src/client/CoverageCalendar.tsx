@@ -1,3 +1,4 @@
+import { ServiceDay } from "./ServiceTeams";
 import { calendarEventOccursOn } from "../shared/calendarEvents";
 import {
   AlertTriangle,
@@ -52,6 +53,7 @@ import {
 } from "../shared/types";
 import {
   DEFAULT_SERVICE_LINE,
+  serviceDisplayName,
   isResidentOnService,
   servicesMatch
 } from "../shared/services";
@@ -155,7 +157,7 @@ export function CalendarTab({
     <section className={`coverage-page${editMode ? "" : " calendar-view-mode"}`}>
       <div className="coverage-toolbar">
         <div>
-          <p className="eyebrow">{calendarView === "main" ? "Main residency calendar" : `${roundingService} service rounding calendar`}</p>
+          <p className="eyebrow">{calendarView === "main" ? "Main residency calendar" : `${serviceDisplayName(roundingService)} service rounding calendar`}</p>
           <h2>{formatMonthLabel(month)}</h2>
         </div>
         <div className="coverage-toolbar-actions">
@@ -189,7 +191,7 @@ export function CalendarTab({
         {calendarView === "service" && <label className="calendar-view-choice">
           Service
           <select aria-label="Rounding service" value={roundingService} onChange={(event) => setRoundingService(event.target.value)}>
-            {serviceLines.map((service) => <option key={service} value={service}>{service}</option>)}
+            {serviceLines.map((service) => <option key={service} value={service}>{serviceDisplayName(service)}</option>)}
           </select>
         </label>}
       </div>
@@ -360,6 +362,7 @@ function CoverageDay({
         </div>
       </header>
 
+      {calendarView === "service" && <ServiceDay state={state} service={visibleServices[0]} date={date} />}
       {calendarView === "service" && (isRoundingDate(date) || roundingEntries.length > 0) && (
         <div className="coverage-rounding-list">
           {onServiceCallResidents.map((resident) => (

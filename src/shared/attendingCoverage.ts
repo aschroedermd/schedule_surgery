@@ -137,7 +137,7 @@ export function resolveIndependentMondayEarlyMorningCoverage(
 
 export const COVERAGE_TIME_ZONE = "America/New_York";
 export const COVERAGE_LABELS: Record<AttendingCoverageLine, string> = {
-  ACS: "ACS Night", Practice: "Practice / Bariatric", Vascular: "Vascular — CCVS & AC",
+  ACS: "ACS Night", Practice: "Practice / Bariatric", Vascular: "Vasc",
   Pediatrics: "Pediatric Surgery", EGS: "EGS Day", Trauma: "Trauma Day", SCC: "Critical Care",
   SecondCall: "2nd Call Backup", Breast: "Breast Surgery", Foregut: "Foregut Call",
   FMH: "FMH — Franklin Memorial", RBH: "RBH — Rockbridge", NRV: "NRV"
@@ -145,7 +145,7 @@ export const COVERAGE_LABELS: Record<AttendingCoverageLine, string> = {
 export const PRIORITY_COVERAGE_LINES: AttendingCoverageLine[] = ["ACS", "Practice"];
 export const COVERAGE_DISPLAY_LINES: AttendingCoverageLine[] = [...PRIORITY_COVERAGE_LINES, "Vascular", "Pediatrics", "EGS", "Trauma", "SCC", "SecondCall", "Breast", "Foregut", "FMH", "RBH", "NRV"];
 export const COVERAGE_ALIASES: Record<string, AttendingCoverageLine> = {
-  Elective: "Practice", "Practice/Bariatric": "Practice", "CCVS & AC": "Vascular",
+  Elective: "Practice", "Practice/Bariatric": "Practice", "CCVS & AC": "Vascular", Vasc: "Vascular", "Vascular — CCVS & AC": "Vascular",
   "Ped Surg": "Pediatrics", "Pediatric Surgery": "Pediatrics", "Critical Care": "SCC",
   CFMH: "FMH", "Franklin Memorial": "FMH", "CFMH / Franklin Memorial": "FMH",
   CRBH: "RBH", Rockbridge: "RBH", "CRBH / Rockbridge": "RBH",
